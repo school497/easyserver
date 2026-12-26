@@ -1,5 +1,5 @@
 import type { CommandMap, CommandType, InstalledPluginRow, PluginManifest, ServerRow } from '@easyserver/core';
-import { defaultSettings, sanitizeSettings } from '@easyserver/core';
+import { defaultSettings, iconDataUrl, readPluginZip, sanitizeSettings } from '@easyserver/core';
 import apacheManifest from '../../../../plugins/apache/easyserver.plugin.json';
 import apacheIcon from '../../../../plugins/apache/icon.svg?url';
 import type { Backend, BackendState, LocalFile, Member, SetupState } from './types';
@@ -225,6 +225,19 @@ export class DemoBackend implements Backend {
       default:
         return {};
     }
+  }
+
+  async installZip(file: LocalFile, onProgress?: (step: string) => void) {
+    const pkg = readPluginZip(file.data);
+    onProgress?.('Encrypting and uploading…');
+    await new Promise((r) => setTimeout(r, 900));
+    onProgress?.('Installing on the server…');
+    await new Promise((r) => setTimeout(r, 1200));
+    const m = pkg.manifest;
+    const added = { ...row(this.selected, { ...m, iconData: iconDataUrl(m.icon, pkg.files[m.icon]) ?? undefined } as any, 'stopped'), source_url: null };
+    this.plugins[this.selected] = [...(this.plugins[this.selected] ?? []).filter((x) => x.plugin_id !== m.id), added].sort((a, b) => a.name.localeCompare(b.name));
+    this.push({ plugins: [...this.plugins[this.selected]] });
+    return m.id;
   }
 
   async download(_pluginId: string, path: string) {

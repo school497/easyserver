@@ -9,7 +9,8 @@ Turn any computer into a server you control from anywhere.
 | **`easyserver` CLI** (`packages/agent`) | Same agent for headless machines: macOS, Linux, Windows. |
 | **Supabase** (`supabase/migrations`) | The single database for remote control, pairing, status, and the plugin store. |
 | **Apache plugin** (`plugins/apache`) | Example plugin. Upload the folder to GitHub and list it in `plugin_sources`. |
-| **[PLUGIN_PROMPT.md](PLUGIN_PROMPT.md)** | Paste into any LLM with a description of the plugin you want; it writes every file. |
+| **[APP_GUIDE.md](APP_GUIDE.md)** | Complete app specification. Give it to an AI agent with a description of the app you want and it builds a `.zip` you can install. |
+| **App tool** (`tools/easyserver-plugin.mjs`) | One file that checks, packs and test-runs an app the way a server does. Rebuild it with `npm run build:plugin-tool`. |
 
 Both apps share one React Native UI (`packages/ui`) rendered with react-native-web inside Electron,
 which is what makes one codebase ship as `.exe`, Apple-silicon and Intel `.dmg`, and Linux AppImage.
@@ -38,6 +39,9 @@ Five sections: **Home** (run time, up rate, resources), **Discover** (plugin sto
   Storage bucket, decrypted and checksum-verified by the agent, then deleted. Downloads run the
   same way in reverse, sealed to a one-time key the requesting window creates. Compare the
   **Encryption Key** fingerprint in Settings on both sides to be sure you're talking to your server.
+- **Install from Zip**: **Plugins › Install from Zip…** installs an app that isn't in the store. The client
+  checks the zip and shows what's in it, then sends it to the server encrypted like any other file. The
+  server checks it again before installing.
 - **Plugin store**: you hand-add GitHub links to `plugin_sources`. Opening Discover renders the cached
   store instantly, then re-reads the links from Supabase and each manifest from GitHub in parallel.
   Trending is computed on the device from 30 days of aggregated install counts.

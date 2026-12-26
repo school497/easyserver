@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('easyserverShell', {
 
 if (process.argv.includes('--easyserver-agent')) {
   const CHANNELS = new Set([
-    'snapshot', 'execute', 'writeFiles', 'readFile', 'sources', 'stats', 'setupState', 'setup', 'newPairingCode',
+    'snapshot', 'execute', 'writeFiles', 'installZip', 'readFile', 'sources', 'stats', 'setupState', 'setup', 'newPairingCode',
     'members', 'revoke', 'getOpenAtLogin', 'setOpenAtLogin', 'revealDataFolder', 'reset', 'keyFingerprint',
   ]);
   const EVENTS = new Set(['snapshot', 'setup', 'sourcesChanged']);

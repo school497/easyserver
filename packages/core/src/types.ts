@@ -35,8 +35,10 @@ export interface InstalledPluginRow {
   plugin_id: string;
   name: string;
   version: string;
+  /** GitHub link from the store, or null when installed from a zip. */
   source_url: string | null;
-  manifest: PluginManifest;
+  /** `iconData` is a data: URL, set for plugins installed from a zip (they have no icon on GitHub). */
+  manifest: PluginManifest & { iconData?: string };
   settings: Record<string, any>;
   status: PluginStatus;
   status_detail: string | null;
@@ -65,6 +67,8 @@ export interface CommandMap {
   'server.rename': { name: string };
   'server.settings': { settings: Record<string, any> };
   'plugin.install': { sourceUrl: string };
+  /** Installs (or updates) a plugin from an encrypted .zip staged in the transfers bucket. */
+  'plugin.install.zip': { file: UploadedFileRef };
   'plugin.uninstall': { pluginId: string; keepData?: boolean };
   'plugin.start': { pluginId: string };
   'plugin.stop': { pluginId: string };

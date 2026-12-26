@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Backend, BackendState } from './backend/types';
+import type { Backend, BackendState, LocalFile } from './backend/types';
 
 export type Tab = 'home' | 'discover' | 'plugins' | 'search' | 'settings';
 export type Detail = { kind: 'store'; sourceUrl: string } | { kind: 'plugin'; pluginId: string } | null;
@@ -18,6 +18,8 @@ export interface AppState extends BackendState {
   bootError: string | null;
   route: Route;
   addServerOpen: boolean;
+  /** A plugin .zip someone picked, waiting for them to review it (InstallZipSheet). */
+  zip: LocalFile | null;
   /** In-flight work keyed by plugin id or source url, e.g. "Installing". */
   busy: Record<string, string>;
   toast: { text: string; tone: 'info' | 'error' } | null;
@@ -50,6 +52,7 @@ export const store = createStore<AppState>({
   plugins: [],
   route: { tab: 'home', detail: null, target: null, nonce: 0 },
   addServerOpen: false,
+  zip: null,
   busy: {},
   toast: null,
 });

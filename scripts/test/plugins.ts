@@ -7,7 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { validateManifest, defaultSettings, pluginFolders, type PluginManifest, type Platform } from '../../packages/core/src';
+import { checkPlugin, validateManifest, defaultSettings, pluginFolders, type PluginManifest, type Platform } from '../../packages/core/src';
 import { render } from '../../packages/agent/src/util';
 import { buildCommand, resolveCandidate } from '../../packages/agent/src/runtime';
 import { PluginManager } from '../../packages/agent/src/plugins';
@@ -36,8 +36,10 @@ async function main() {
     assert.ok(v.ok, `${slug}: ${JSON.stringify((v as any).errors)}`);
     for (const f of m.files) assert.ok(fs.existsSync(path.join(ROOT, slug, f)), `${slug}: missing ${f}`);
     manifests[slug] = m;
+    const files = Object.fromEntries(['easyserver.plugin.json', ...m.files].map((f: string) => [f, new Uint8Array(fs.readFileSync(path.join(ROOT, slug, f)))]));
+    assert.deepEqual(checkPlugin(m, files), { errors: [], warnings: [] }, slug);
   }
-  ok('all manifests validate and every listed file exists');
+  ok('all manifests validate, every listed file exists, and the zip checker has nothing to say');
 
   for (const slug of slugs) {
     const m = manifests[slug];

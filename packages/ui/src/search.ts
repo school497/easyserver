@@ -19,6 +19,7 @@ const pages: SearchResult[] = [
   { key: 'p.home', title: 'Home', subtitle: 'Server dashboard', group: 'Pages', tab: 'home', detail: null, target: null, keywords: 'dashboard overview' },
   { key: 'p.discover', title: 'Discover', subtitle: 'Plugin store', group: 'Pages', tab: 'discover', detail: null, target: null, keywords: 'store browse get install' },
   { key: 'p.plugins', title: 'Plugins', subtitle: 'Installed plugins', group: 'Pages', tab: 'plugins', detail: null, target: null, keywords: 'installed manage' },
+  { key: 'p.zip', title: 'Install from Zip', subtitle: 'Plugins', group: 'Pages', tab: 'plugins', detail: null, target: 'plugins.zip', keywords: 'upload sideload app file install package' },
   { key: 'p.settings', title: 'Settings', subtitle: 'App and server settings', group: 'Pages', tab: 'settings', detail: null, target: null, keywords: 'preferences options' },
 ];
 

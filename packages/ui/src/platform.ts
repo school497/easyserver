@@ -3,12 +3,12 @@ import { AccessibilityInfo, Linking } from 'react-native';
 import type { LocalFile } from './backend/types';
 
 /** Opens the system file picker. Folder mode keeps the relative paths, so a whole site uploads in one go. */
-export function pickFiles(opts: { directory?: boolean; accept?: string[] } = {}): Promise<LocalFile[]> {
+export function pickFiles(opts: { directory?: boolean; accept?: string[]; single?: boolean } = {}): Promise<LocalFile[]> {
   return new Promise((resolve) => {
     if (typeof document === 'undefined') return resolve([]);
     const input = document.createElement('input');
     input.type = 'file';
-    input.multiple = true;
+    input.multiple = !opts.single;
     if (opts.directory) (input as any).webkitdirectory = true;
     if (opts.accept?.length && !opts.directory) input.accept = opts.accept.join(',');
     input.style.display = 'none';

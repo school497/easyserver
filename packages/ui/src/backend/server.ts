@@ -54,6 +54,10 @@ export class ServerBackend implements Backend {
     }
   }
 
+  async installZip(file: LocalFile) {
+    return (await call('installZip', file.data)).pluginId as string;
+  }
+
   async download(pluginId: string, path: string, folder?: string) {
     return new Uint8Array(await call('readFile', pluginId, path, folder));
   }

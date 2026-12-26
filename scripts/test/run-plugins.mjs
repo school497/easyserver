@@ -12,6 +12,6 @@ await build({
   outfile: out,
   logLevel: 'error',
   external: ['ws'],
-  banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+  banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
 });
 execFileSync(process.execPath, [out], { stdio: 'inherit', cwd: root });

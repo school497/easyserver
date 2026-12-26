@@ -1,8 +1,24 @@
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { root } from '../env.mjs';
 
-const out = path.join(root, 'node_modules', '.cache', 'selftest.cjs');
-await build({ entryPoints: [path.join(root, 'scripts/test/selftest.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'error', external: ['ws'] });
-execFileSync(process.execPath, [out], { stdio: 'inherit', cwd: root });
+// Independent suites, so they run side by side; each one's output prints when it finishes.
+const suites = ['selftest', 'packages'];
+const run = promisify(execFile);
+const results = await Promise.all([
+  ...suites.map(async (name) => {
+    const out = path.join(root, 'node_modules', '.cache', `${name}.cjs`);
+    await build({ entryPoints: [path.join(root, `scripts/test/${name}.ts`)], bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'error', external: ['ws'] });
+    return exec(name, [out]);
+  }),
+  exec('plugin tool', [path.join(root, 'scripts/build-plugin-tool.mjs'), '--check']),
+]);
+if (results.includes(false)) process.exit(1);
+
+async function exec(name, args) {
+  const r = await run(process.execPath, args, { cwd: root, maxBuffer: 1e7 }).then((x) => ({ ...x, ok: true }), (e) => ({ stdout: e.stdout, stderr: e.stderr, ok: false }));
+  console.log(`── ${name}${r.ok ? '' : ' FAILED'}\n${r.stdout}${r.stderr}`);
+  return r.ok;
+}

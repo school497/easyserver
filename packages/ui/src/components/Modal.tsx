@@ -1,10 +1,12 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { radius, useTheme } from '../theme';
 import { Button, T } from './primitives';
 
 /**
  * In-window sheet: blurs and dims the app behind it, closes on Escape.
+ * Rendered into the body, so it covers the window even when the button that opened it sits in a small box.
  * One at a time (modality.md › "Let people dismiss a modal view before presenting another one").
  */
 export function Sheet({
@@ -29,8 +31,8 @@ export function Sheet({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [dismissable, onClose]);
-  return (
-    <View style={[StyleSheet.absoluteFill, { zIndex: 100, alignItems: 'center', justifyContent: 'center', padding: 16 }]}>
+  return createPortal(
+    <View style={[StyleSheet.absoluteFill, { position: 'fixed', zIndex: 100, alignItems: 'center', justifyContent: 'center', padding: 16 } as any]}>
       <Pressable
         accessibilityLabel="Close"
         accessible={false}
@@ -63,7 +65,8 @@ export function Sheet({
         ) : null}
         {children}
       </View>
-    </View>
+    </View>,
+    document.body,
   );
 }
 

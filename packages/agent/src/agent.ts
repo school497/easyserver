@@ -398,10 +398,15 @@ export class Agent extends EventEmitter {
         await this.sb.from('plugin_events').insert({ plugin_id: st.id, server_id: this.serverId, kind: 'install' });
         return { pluginId: st.id };
       }
-      case 'plugin.uninstall':
+      case 'plugin.install.zip':
+        return { pluginId: (await this.plugins.receiveZip(p.file)).id };
+      case 'plugin.uninstall': {
+        const fromStore = !!this.plugins.get(p.pluginId).record.sourceUrl;
         await this.plugins.uninstall(p.pluginId, !!p.keepData);
-        await this.sb.from('plugin_events').insert({ plugin_id: p.pluginId, server_id: this.serverId, kind: 'uninstall' });
+        // Install counts are for the store's Trending shelf; plugins from a zip stay private.
+        if (fromStore) await this.sb.from('plugin_events').insert({ plugin_id: p.pluginId, server_id: this.serverId, kind: 'uninstall' });
         return {};
+      }
       case 'plugin.start':
         await this.plugins.start(p.pluginId);
         return {};
@@ -439,8 +444,8 @@ export class Agent extends EventEmitter {
       plugin_id: id,
       name: st.record.manifest.name,
       version: st.record.manifest.version,
-      source_url: st.record.sourceUrl,
-      manifest: st.record.manifest,
+      source_url: st.record.sourceUrl || null,
+      manifest: st.record.sourceUrl ? st.record.manifest : { ...st.record.manifest, iconData: this.plugins.iconData(id) },
       settings: st.record.settings,
       status: st.status,
       status_detail: st.detail,

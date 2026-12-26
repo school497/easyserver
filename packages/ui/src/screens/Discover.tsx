@@ -11,6 +11,7 @@ import { isOfficial, trending, useLiveCatalog, type CatalogItem } from '../catal
 import { Verified } from '../components/Verified';
 import { backend, navigate, run, selectedServer, store, useApp } from '../state';
 import { useTheme, type } from '../theme';
+import { InstallZipButton } from './InstallZip';
 import { isOnline } from '@easyserver/core';
 
 /** Install / progress / Open, shared by cards and the detail page. */
@@ -142,7 +143,7 @@ export function DiscoverScreen() {
   const az = useMemo(() => [...cat.items].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })), [cat.items]);
 
   return (
-    <Page title="Discover" subtitle={server && mode === 'client' ? `Installs to ${server.name}` : undefined}>
+    <Page title="Discover" subtitle={server && mode === 'client' ? `Installs to ${server.name}` : undefined} right={server ? <InstallZipButton /> : null}>
       <Target id="discover.search" style={{ marginBottom: 26 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.fill, borderRadius: 8, height: 32, paddingHorizontal: 10, maxWidth: 420 }}>
           <SearchIcon size={14} color={c.secondary} />

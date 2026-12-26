@@ -118,6 +118,7 @@ handle('execute', (type: any, payload: any) => agent.execute(type, payload ?? {}
 handle('writeFiles', (pluginId: string, files: { path: string; data: Uint8Array }[], folder?: string) =>
   agent.plugins.writeLocalFiles(pluginId, files.map((f) => ({ path: String(f.path), data: new Uint8Array(f.data) })), folder),
 );
+handle('installZip', async (data: Uint8Array) => ({ pluginId: (await agent.plugins.installZip(new Uint8Array(data))).id }));
 handle('readFile', (pluginId: string, rel: string, folder?: string) => agent.plugins.readFile(pluginId, String(rel), folder));
 handle('sources', async () => {
   await agent.connect();

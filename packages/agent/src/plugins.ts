@@ -11,6 +11,7 @@ import {
   type FileEntry,
   validateManifest,
   sanitizeSettings,
+  carrySettings,
   defaultSettings,
   parseGithubUrl,
   rawUrl,
@@ -20,6 +21,11 @@ import {
   pluginFolders,
   settingFolderId,
   type FolderSpec,
+  readPluginZip,
+  iconDataUrl,
+  MAX_ZIP_BYTES,
+  MAX_PLUGIN_FILE,
+  MAX_PLUGIN_TOTAL,
 } from '@easyserver/core';
 import { ensureDir, readJson, writeJson, safeJoin, tailFile, render, errMsg, type Logger } from './util';
 import { lanAddress } from './metrics';
@@ -28,6 +34,7 @@ import { buildCommand, resolveCandidate, scriptEnv, type CommandSpec } from './r
 export interface InstalledRecord {
   manifest: PluginManifest;
   settings: Record<string, any>;
+  /** GitHub link from the store, or '' when installed from a zip. */
   sourceUrl: string;
   desired: 'running' | 'stopped';
   installedAt: string;
@@ -53,10 +60,10 @@ export interface PluginHost {
   putTransfer(bytes: Uint8Array): Promise<string>;
   serverId(): string;
   privateKey(): JsonWebKey;
+  /** Set false to only look for requirements, never install them (the plugin test tool). */
+  installRequirements?: boolean;
 }
 
-const MAX_FILE = 25 * 1024 * 1024;
-const MAX_TOTAL = 100 * 1024 * 1024;
 
 export class PluginManager {
   private records: Record<string, InstalledRecord>;
@@ -64,6 +71,7 @@ export class PluginManager {
   private procs = new Map<string, ChildProcess>();
   private stopping = new Set<string>();
   private resolved = new Map<string, { bin: Record<string, string>; req: Record<string, Record<string, string>> }>();
+  private icons = new Map<string, string | null>();
   private healthTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(private host: PluginHost) {
@@ -114,46 +122,76 @@ export class PluginManager {
     const v = validateManifest(JSON.parse(text));
     if (!v.ok) throw new Error(`Invalid manifest: ${v.errors.join('; ')}`);
     const m = v.manifest;
+    return this.installFiles(m, text, sourceUrl, async (write) => {
+      for (const [i, file] of m.files.entries()) {
+        this.setStatus(m.id, 'installing', `Downloading files ${i + 1}/${m.files.length}`);
+        const r = await fetch(rawUrl(loc, file), { cache: 'no-store' });
+        if (!r.ok) throw new Error(`Couldn't download ${file} (HTTP ${r.status}).`);
+        write(file, new Uint8Array(await r.arrayBuffer()));
+      }
+    });
+  }
+
+  /** Installs or updates from a plugin .zip that didn't come from the store. */
+  async installZip(bytes: Uint8Array): Promise<PluginState> {
+    const pkg = readPluginZip(bytes); // throws with every problem found, before anything is touched
+    return this.installFiles(pkg.manifest, pkg.manifestText, '', async (write) => {
+      for (const [file, data] of Object.entries(pkg.files)) write(file, data);
+    });
+  }
+
+  /** A client's encrypted .zip upload. */
+  async receiveZip(ref: UploadedFileRef): Promise<PluginState> {
+    if (!ref?.object?.startsWith(`${this.host.serverId()}/`)) throw new Error('Transfer belongs to another server');
+    const cipher = await this.host.takeTransfer(ref.object);
+    if (cipher.length > MAX_ZIP_BYTES + 64) throw new Error('The zip is larger than 50 MB.');
+    return this.installZip(await openSealed(this.host.privateKey(), this.host.serverId(), ref.path, ref, cipher));
+  }
+
+  private async installFiles(m: PluginManifest, manifestText: string, sourceUrl: string, fetchAll: (write: (file: string, data: Uint8Array) => void) => Promise<void>) {
     if (!m.platforms.includes(process.platform as Platform)) throw new Error(`${m.name} doesn't support ${process.platform}.`);
+    if (this.status.get(m.id)?.status === 'installing') throw new Error(`${m.name} is already being installed.`);
 
     const existing = this.records[m.id];
+    const desired = existing?.desired ?? 'stopped';
     const d = this.dirs(m.id);
-    this.status.set(m.id, { status: 'installing', detail: 'Downloading files' });
+    this.status.set(m.id, { status: 'installing', detail: 'Copying files' });
     if (!existing) {
       this.records[m.id] = { manifest: m, settings: defaultSettings(m), sourceUrl, desired: 'stopped', installedAt: new Date().toISOString() };
     }
     this.host.onChange(m.id);
 
     try {
-      if (existing) await this.stop(m.id);
+      if (existing) {
+        await this.stop(m.id, false);
+        this.setStatus(m.id, 'installing', 'Copying files');
+      }
       const staging = d.pkg + '.new';
       fs.rmSync(staging, { recursive: true, force: true });
       ensureDir(staging);
       let total = 0;
-      for (const [i, file] of m.files.entries()) {
-        this.setStatus(m.id, 'installing', `Downloading files ${i + 1}/${m.files.length}`);
-        const r = await fetch(rawUrl(loc, file), { cache: 'no-store' });
-        if (!r.ok) throw new Error(`Couldn't download ${file} (HTTP ${r.status}).`);
-        const buf = Buffer.from(await r.arrayBuffer());
-        total += buf.length;
-        if (buf.length > MAX_FILE || total > MAX_TOTAL) throw new Error('Plugin files are too large.');
+      await fetchAll((file, data) => {
+        total += data.length;
+        if (data.length > MAX_PLUGIN_FILE || total > MAX_PLUGIN_TOTAL) throw new Error('Plugin files are too large.');
         const dest = safeJoin(staging, file);
         ensureDir(path.dirname(dest));
-        fs.writeFileSync(dest, buf);
-      }
-      fs.writeFileSync(path.join(staging, 'easyserver.plugin.json'), text);
+        fs.writeFileSync(dest, data);
+      });
+      fs.writeFileSync(path.join(staging, 'easyserver.plugin.json'), manifestText);
       fs.rmSync(d.pkg, { recursive: true, force: true });
       fs.renameSync(staging, d.pkg);
       [d.runtime, d.data, d.logs].forEach((p) => ensureDir(p));
 
       this.records[m.id] = {
         manifest: m,
-        settings: existing ? sanitizeSettings(m, existing.settings) : defaultSettings(m),
+        settings: existing ? carrySettings(m, existing.settings) : defaultSettings(m),
         sourceUrl,
-        desired: existing?.desired ?? 'stopped',
+        desired,
         installedAt: existing?.installedAt ?? new Date().toISOString(),
       };
       this.save();
+      this.icons.delete(m.id);
+      this.resolved.delete(m.id);
 
       this.setStatus(m.id, 'installing', 'Checking requirements');
       await this.resolveRequirements(m.id, true);
@@ -183,6 +221,20 @@ export class PluginManager {
     }
   }
 
+  /** data: URL of the icon for plugins installed from a zip; the store has icons for the rest. */
+  iconData(id: string): string | undefined {
+    const rec = this.records[id];
+    if (!rec || rec.sourceUrl) return undefined;
+    if (!this.icons.has(id)) {
+      try {
+        this.icons.set(id, iconDataUrl(rec.manifest.icon, fs.readFileSync(safeJoin(this.dirs(id).pkg, rec.manifest.icon))));
+      } catch {
+        return undefined; // still being copied
+      }
+    }
+    return this.icons.get(id) ?? undefined;
+  }
+
   async uninstall(id: string, keepData = false) {
     this.get(id);
     await this.stop(id);
@@ -195,6 +247,7 @@ export class PluginManager {
     delete this.records[id];
     this.status.delete(id);
     this.resolved.delete(id);
+    this.icons.delete(id);
     this.save();
     this.host.onChange(id, true);
   }
@@ -245,7 +298,8 @@ export class PluginManager {
         return null;
       };
       let hit = find();
-      if (!hit && allowInstall && r.install?.[plat]?.length) {
+      let installLog = '';
+      if (!hit && allowInstall && this.host.installRequirements !== false && r.install?.[plat]?.length) {
         this.setStatus(id, 'installing', `Installing ${r.label}`);
         const logFile = path.join(this.dirs(id).logs, 'install.log');
         for (const step of r.install[plat]!) {
@@ -254,8 +308,10 @@ export class PluginManager {
           if (code !== 0) break;
         }
         hit = find();
+        // The log goes away with a failed first install, so keep its last lines in the error.
+        if (!hit) installLog = tailFile(logFile, 4).join(' ').trim().slice(-400);
       }
-      if (!hit) throw new Error(`${r.label} was not found. ${r.hint ?? ''}`.trim());
+      if (!hit) throw new Error(`${r.label} was not found. ${r.hint ?? ''}${installLog ? ` Installer said: ${installLog}` : ''}`.trim());
       out.bin[r.id] = hit.path;
       out.req[r.id] = hit.vars;
     }
@@ -483,7 +539,7 @@ export class PluginManager {
   async updateSettings(id: string, input: Record<string, any>) {
     const rec = this.get(id).record;
     const next = sanitizeSettings(rec.manifest, { ...rec.settings, ...input });
-    const changed = (rec.manifest.settings ?? []).filter((s) => next[s.key] !== rec.settings[s.key]);
+    const changed = (rec.manifest.settings ?? []).filter((s) => JSON.stringify(next[s.key]) !== JSON.stringify(rec.settings[s.key]));
     rec.settings = next;
     this.save();
     this.host.onChange(id);

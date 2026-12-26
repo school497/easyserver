@@ -7,8 +7,7 @@ import { PluginIcon } from '../components/PluginIcon';
 import { navigate, selectedServer, store, useApp } from '../state';
 import { useTheme } from '../theme';
 import { iconFor } from './Home';
-import { isOfficial } from '../catalog';
-import { Verified } from '../components/Verified';
+import { InstallZipButton } from './InstallZip';
 
 export function PluginsScreen() {
   const { c } = useTheme();
@@ -24,7 +23,7 @@ export function PluginsScreen() {
   }
 
   return (
-    <Page title="Plugins" subtitle={plugins.length ? `${plugins.filter((p) => p.status === 'running').length} running on ${server.name}` : undefined}>
+    <Page title="Plugins" subtitle={plugins.length ? `${plugins.filter((p) => p.status === 'running').length} running on ${server.name}` : undefined} right={<InstallZipButton />}>
       {plugins.length === 0 ? (
         <Empty title="No Plugins" body="Get a plugin from Discover to start serving." action={<Button kind="primary" title="Browse Discover" onPress={() => navigate('discover')} />} />
       ) : (

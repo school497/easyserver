@@ -7,9 +7,10 @@ The store reads the manifest straight from GitHub, and the server downloads exac
 
 See `plugins/apache/` for a complete, working example.
 
-**Fastest way to make one:** paste [PLUGIN_PROMPT.md](PLUGIN_PROMPT.md) into any LLM, describe the
-plugin at the bottom, and it writes every file. That file is also the complete reference for every
-field type and template feature.
+**Fastest way to make one:** give [APP_GUIDE.md](APP_GUIDE.md) to an AI agent and describe the app you
+want. That file is also the complete reference for every key, field type and template feature.
+
+**Without the store:** zip the folder and use **Plugins › Install from Zip…** in the app.
 
 ## The manifest
 
@@ -83,7 +84,7 @@ Every field can also have `description`, `placeholder`, `group` (section heading
 `visibleIf` (show only when another setting has a value), `pattern` + `patternHint`, and `restart`.
 Numbers take `min`, `max`, `step`, `unit`; lists take `maxItems`; files take `accept` and `maxFileMB`.
 All values are validated again on the server; only `text` may contain line breaks.
-Full table: [PLUGIN_PROMPT.md › SettingField](PLUGIN_PROMPT.md).
+Full table: [APP_GUIDE.md › Settings reference](APP_GUIDE.md#6-settings-reference).
 
 ### `run`
 

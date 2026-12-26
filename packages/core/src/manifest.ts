@@ -4,7 +4,7 @@
  * A plugin is a folder (usually a GitHub repo or a sub-folder of one) holding this JSON file
  * plus the files it lists. The agent downloads exactly the files listed in `files`, nothing else.
  * Everything the app shows and every way it manages the plugin comes from this manifest.
- * See PLUGINS.md for the full guide.
+ * See APP_GUIDE.md for the full reference.
  */
 
 export type Platform = 'darwin' | 'linux' | 'win32';
@@ -257,6 +257,18 @@ export function defaultSettings(m: PluginManifest): Record<string, any> {
 }
 
 export const isSettingVisible = (f: SettingField, values: Record<string, any>) => !f.visibleIf || values[f.visibleIf.key] === f.visibleIf.equals;
+
+/** Settings for an updated plugin: keeps every old value the new version still accepts, defaults for the rest. */
+export function carrySettings(m: PluginManifest, old: Record<string, any>): Record<string, any> {
+  const out = defaultSettings(m);
+  for (const s of m.settings ?? []) {
+    if (!(s.key in old)) continue;
+    try {
+      out[s.key] = sanitizeSettings({ ...m, settings: [{ ...s, required: false, visibleIf: undefined }] }, { [s.key]: old[s.key] })[s.key];
+    } catch {}
+  }
+  return out;
+}
 
 /** Coerce and validate a settings object against the manifest. Unknown keys are dropped. */
 export function sanitizeSettings(m: PluginManifest, input: Record<string, any>): Record<string, any> {

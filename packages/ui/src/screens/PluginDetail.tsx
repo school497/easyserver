@@ -410,7 +410,7 @@ function RemoveSection({ p, online }: { p: InstalledPluginRow; online: boolean }
   return (
     <Target id={`plugin.${p.plugin_id}.remove`}>
       <Card>
-        <Row label={`Installed ${timeAgo(p.installed_at)}`} last>
+        <Row label={`Installed ${p.source_url ? '' : 'from a zip '}${timeAgo(p.installed_at)}`} last>
           <Button kind="destructive" title="Remove Plugin…" onPress={() => setAsk(true)} disabled={!online || !!busy} />
         </Row>
       </Card>

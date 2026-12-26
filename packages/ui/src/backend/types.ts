@@ -48,6 +48,8 @@ export interface Backend {
   select(serverId: string): Promise<void>;
   send<T extends CommandType>(type: T, payload: CommandMap[T], opts?: { timeoutMs?: number }): Promise<any>;
   upload(pluginId: string, files: LocalFile[], onProgress?: (done: number, total: number) => void, folder?: string): Promise<void>;
+  /** Installs or updates a plugin from a .zip (checked with readPluginZip first). Resolves with its id. */
+  installZip(file: LocalFile, onProgress?: (step: string) => void): Promise<string>;
   /** End-to-end encrypted download of one file from a plugin folder. */
   download(pluginId: string, path: string, folder?: string): Promise<Uint8Array>;
   /** Plugin store */

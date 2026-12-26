@@ -12,6 +12,7 @@ import { PluginDetailScreen } from './screens/PluginDetail';
 import { SearchScreen } from './screens/Search';
 import { SettingsScreen } from './screens/Settings';
 import { AddServerSheet, ServerSetup } from './screens/Pairing';
+import { InstallZipSheet } from './screens/InstallZip';
 import { ClientBackend } from './backend/client';
 import { ServerBackend } from './backend/server';
 import { DemoBackend } from './backend/demo';
@@ -43,6 +44,7 @@ export function App({ mode }: AppProps) {
   const booted = useApp((s) => s.booted);
   const bootError = useApp((s) => s.bootError);
   const addOpen = useApp((s) => s.addServerOpen);
+  const zip = useApp((s) => s.zip);
   const [setup, setSetup] = useState<SetupState | null>(mode === 'server' ? null : { phase: 'done' });
   const reduced = useReducedMotion();
   useEffect(() => {
@@ -131,6 +133,7 @@ export function App({ mode }: AppProps) {
         <Content />
       </View>
       {addOpen ? <AddServerSheet /> : null}
+      {zip ? <InstallZipSheet file={zip} /> : null}
       <Toast />
       {b.demo ? <DemoBadge /> : null}
     </View>

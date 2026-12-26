@@ -182,7 +182,8 @@ export function HomeScreen() {
 }
 
 /** Installed plugins keep their source URL; the store cache knows the icon. */
-export function iconFor(p: { source_url: string | null; manifest?: { icon?: string } }) {
+export function iconFor(p: { source_url: string | null; manifest?: { icon?: string; iconData?: string } }) {
+  if (p.manifest?.iconData) return p.manifest.iconData;
   if (!p.source_url) return null;
   const cached = findCatalogItem(p.source_url)?.iconUrl;
   if (cached) return cached;

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { createClient } from '@supabase/supabase-js';
-import { SUPABASE_KEY, SUPABASE_URL } from '../../packages/core/src';
+import { SUPABASE_KEY, SUPABASE_URL, makePluginZip } from '../../packages/core/src';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'es-e2e-'));
 process.env.EASYSERVER_HOME = home;
@@ -122,6 +122,33 @@ async function main() {
 
   await assert.rejects(client.send('plugin.settings', { pluginId: id, settings: { port: 99999 } }), /between/);
   ok('invalid settings are rejected by the agent with a readable error');
+
+  // A plugin that isn't in the store: zipped, sealed, uploaded and installed from the client.
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const zipId = 'dev.test.zipped';
+  const zipManifest = {
+    schema: 1, id: zipId, name: 'Zipped', version: '1.0.0', developer: 't', description: 'd', category: 'other', icon: 'i.svg',
+    platforms: ['darwin', 'linux', 'win32'], files: ['i.svg', 'main.mjs'],
+    settings: [{ key: 'port', label: 'Port', type: 'port', default: port + 2 }],
+    run: { command: '@node', args: ['{{pluginDir}}/main.mjs'] },
+    health: { type: 'http', target: 'http://127.0.0.1:{{settings.port}}/' },
+  };
+  const zip = makePluginZip({
+    'easyserver.plugin.json': enc(JSON.stringify(zipManifest)),
+    'i.svg': enc('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'),
+    'main.mjs': enc("import http from 'node:http';\nhttp.createServer((q, s) => s.end('zipped')).listen(JSON.parse(process.env.ES_SETTINGS).port, '127.0.0.1');"),
+  });
+  assert.equal(await client.installZip({ path: 'zipped.zip', data: zip }), zipId);
+  await waitFor(async () => !!state.plugins.find((p: any) => p.plugin_id === zipId && p.status === 'stopped' && p.manifest.iconData));
+  assert.equal(state.plugins.find((p: any) => p.plugin_id === zipId).source_url, null);
+  await client.send('plugin.start', { pluginId: zipId }, { timeoutMs: 30_000 });
+  assert.equal(await (await fetch(`http://127.0.0.1:${port + 2}/`)).text(), 'zipped');
+  await assert.rejects(client.installZip({ path: 'bad.zip', data: enc('PK nope') }), /damaged/);
+  const { data: left } = await client.sb.storage.from('transfers').list(sid, { limit: 100 });
+  assert.equal((left ?? []).filter((o: any) => o.id).length, 0);
+  await client.send('plugin.uninstall', { pluginId: zipId }, { timeoutMs: 30_000 });
+  await waitFor(async () => !state.plugins.some((p: any) => p.plugin_id === zipId));
+  ok('a zip uploaded from the client installs, shows its icon, runs and uninstalls; a bad one is refused');
 
   await client.send('plugin.stop', { pluginId: id }, { timeoutMs: 30_000 });
   await waitFor(async () => state.plugins[0]?.status === 'stopped');

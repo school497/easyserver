@@ -207,10 +207,36 @@ export class ClientBackend implements Backend {
     return await openSealed(kp.privateJwk, sid, path, ref, new Uint8Array(await data.arrayBuffer()));
   }
 
-  async upload(pluginId: string, files: LocalFile[], onProgress?: (d: number, t: number) => void, folder?: string) {
+  async installZip(file: LocalFile, onProgress?: (step: string) => void) {
+    onProgress?.('Encrypting and uploading…');
+    const ref = await this.stage(file);
+    try {
+      onProgress?.('Installing on the server…');
+      const res = await this.send('plugin.install.zip', { file: ref }, { timeoutMs: 10 * 60_000 });
+      return res.pluginId as string;
+    } catch (e) {
+      // The server deletes the upload once it has read it; this covers it never getting that far.
+      await this.sb.storage.from('transfers').remove([ref.object]);
+      if (/^Unknown command/.test(msg(e))) throw new Error('This server runs an older EasyServer. Update it, then try again.');
+      throw e;
+    }
+  }
+
+  /** Seals one file to the selected server's key and stages the ciphertext in Storage. */
+  private async stage(f: LocalFile): Promise<UploadedFileRef> {
     const sid = this.selectedId;
     const server = this.servers.find((s) => s.id === sid);
     if (!sid || !server?.public_key) throw new Error("This server hasn't published its encryption key yet. Make sure it's online.");
+    const sealed = await seal(server.public_key, sid, f.path, f.data);
+    const object = `${sid}/${crypto.randomUUID()}`;
+    const up = await this.sb.storage
+      .from('transfers')
+      .upload(object, new Blob([sealed.ciphertext], { type: 'application/octet-stream' }), { contentType: 'application/octet-stream', upsert: false });
+    if (up.error) throw new Error(`Upload failed: ${up.error.message}`);
+    return { path: f.path, object, size: f.data.length, epk: sealed.epk, iv: sealed.iv, salt: sealed.salt, sha256: sealed.sha256 };
+  }
+
+  async upload(pluginId: string, files: LocalFile[], onProgress?: (d: number, t: number) => void, folder?: string) {
     const total = files.length;
     let done = 0;
     for (let i = 0; i < files.length; i += 20) {
@@ -218,13 +244,7 @@ export class ClientBackend implements Backend {
       const refs: UploadedFileRef[] = [];
       try {
         for (const f of batch) {
-          const sealed = await seal(server.public_key, sid, f.path, f.data);
-          const object = `${sid}/${crypto.randomUUID()}`;
-          const up = await this.sb.storage
-            .from('transfers')
-            .upload(object, new Blob([sealed.ciphertext], { type: 'application/octet-stream' }), { contentType: 'application/octet-stream', upsert: false });
-          if (up.error) throw new Error(`Upload failed: ${up.error.message}`);
-          refs.push({ path: f.path, object, size: f.data.length, epk: sealed.epk, iv: sealed.iv, salt: sealed.salt, sha256: sealed.sha256 });
+          refs.push(await this.stage(f));
           onProgress?.(++done * 0.5, total);
         }
         await this.send('plugin.files.upload', { pluginId, files: refs, folder }, { timeoutMs: 180_000 });
