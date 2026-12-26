@@ -1,0 +1,33 @@
+# Supabase pauses free projects after about a week without activity, which takes every
+# EasyServer app offline. This runs one query a day so the database stays awake.
+# It fails (and GitHub emails the repo owner) if the database doesn't answer.
+#
+# GitHub turns off scheduled workflows in public repos after 60 days without a commit.
+# If that happens, press "Enable workflow" on the Actions tab.
+name: Keep database awake
+
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keep-awake.yml', 'supabase.public.json']
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Query the database
+        run: |
+          url=$(jq -r .SUPABASE_URL supabase.public.json)
+          key=$(jq -r .SUPABASE_ANON_KEY supabase.public.json)
+          curl --fail-with-body --silent --show-error --max-time 20 \
+            --retry 5 --retry-delay 10 --retry-all-errors \
+            -H "apikey: $key" "$url/rest/v1/plugin_sources?select=*&limit=1" -o /dev/null
+          echo "Database is awake."
