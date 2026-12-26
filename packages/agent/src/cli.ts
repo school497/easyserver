@@ -74,7 +74,11 @@ async function applyUpdate(agent: Agent, running: boolean) {
 
 async function runForeground(agent: Agent) {
   cleanupOldBinary();
-  await agent.start();
+  let waiting = false;
+  await agent.startWhenOnline((e) => {
+    if (!waiting) console.log(`  ${e.message}`);
+    waiting = true;
+  });
   // Automatic updates (easyserver updates <startup|1h|6h|24h|off>).
   const mode = cliUpdateMode();
   if (isCompiledCli() && mode !== 'off') {

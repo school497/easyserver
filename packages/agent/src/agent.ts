@@ -5,6 +5,10 @@ import { EventEmitter } from 'node:events';
 import type { SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
 import {
   APP_VERSION,
+  OfflineError,
+  ensureSession,
+  isNetworkError,
+  retryDelay,
   generateKeyPair,
   fingerprint,
   type CommandMap,
@@ -15,7 +19,7 @@ import {
   type ServerStatusRow,
   type UptimeRow,
 } from '@easyserver/core';
-import { createAgentClient, ensureSignedIn } from './supabase';
+import { createAgentClient } from './supabase';
 import { PluginManager } from './plugins';
 import { cpuUsage, diskUsage, friendlyOsName, lanAddress } from './metrics';
 import { homeDir, ensureDir, readJson, writeJson, errMsg, render, consoleLogger, type Logger } from './util';
@@ -101,7 +105,17 @@ export class Agent extends EventEmitter {
 
   async connect() {
     if (!this.sb) this.sb = await createAgentClient();
-    this.uid = await ensureSignedIn(this.sb);
+    // Once this computer is a server, a new sign-in could never manage it, so don't create one.
+    try {
+      this.uid = await ensureSession(this.sb, { mayCreate: !this.serverId });
+    } catch (e) {
+      // supabase-js repeats a failed refresh from memory for a minute; a new client really tries again.
+      if (!this.running) {
+        this.sb.auth.stopAutoRefresh().catch(() => {});
+        this.sb = undefined as any;
+      }
+      throw e;
+    }
     return this.uid;
   }
 
@@ -196,7 +210,8 @@ export class Agent extends EventEmitter {
   async hasMembers() {
     if (!this.serverId) return false;
     await this.connect();
-    const { count } = await this.sb.from('server_members').select('user_id', { count: 'exact', head: true }).eq('server_id', this.serverId);
+    const { count, error, status } = await this.sb.from('server_members').select('user_id', { count: 'exact', head: true }).eq('server_id', this.serverId);
+    if (error) throw isNetworkError(error, status) ? new OfflineError(error.message) : new Error(errMsg(error));
     return (count ?? 0) > 0;
   }
 
@@ -204,8 +219,12 @@ export class Agent extends EventEmitter {
   async reset() {
     await this.stop();
     if (this.serverId) {
-      await this.connect();
-      await this.sb.from('servers').delete().eq('id', this.serverId);
+      try {
+        await this.connect();
+        await this.sb.from('servers').delete().eq('id', this.serverId);
+      } catch (e) {
+        if (e instanceof OfflineError) throw e; // try again online, or the server would stay listed
+      }
     }
     this.identity = {};
     fs.rmSync(this.idFile, { force: true });
@@ -237,7 +256,7 @@ export class Agent extends EventEmitter {
     this.acquireLock();
     await this.connect();
     this.startedAt = new Date().toISOString();
-    const { data, error } = await this.sb
+    const { data, error, status } = await this.sb
       .from('servers')
       .update({
         hostname: os.hostname(),
@@ -251,14 +270,15 @@ export class Agent extends EventEmitter {
       .eq('id', this.serverId)
       .select()
       .single();
-    if (error) throw new Error(`Couldn't reach Supabase: ${errMsg(error)}`);
+    if (error) throw isNetworkError(error, status) ? new OfflineError(error.message) : new Error(`Couldn't open this server: ${errMsg(error)}`);
     this.server = data;
     this.running = true;
     this.log('info', `EasyServer agent running as "${data.name}" (${this.serverId})`);
 
-    await this.syncAllPlugins();
+    // Neither may stop the launch: the timers below repeat them.
+    await this.syncAllPlugins().catch((e) => this.log('warn', `sync: ${errMsg(e)}`));
     this.subscribe();
-    await this.heartbeat();
+    await this.heartbeat().catch((e) => this.log('warn', `heartbeat: ${errMsg(e)}`));
     this.timers.push(setInterval(() => this.heartbeat().catch((e) => this.log('warn', `heartbeat: ${errMsg(e)}`)), HEARTBEAT_MS));
     this.timers.push(setInterval(() => this.drainBacklog(), 20_000));
     this.timers.push(setInterval(() => this.prune(), 6 * 3600_000));
@@ -272,6 +292,19 @@ export class Agent extends EventEmitter {
     }
     if (this.identity.settings?.autoStartPlugins !== false) await this.plugins.autostart();
     this.emit('change');
+  }
+
+  /** Like start(), but waits for the network, e.g. when the computer has just turned on. */
+  async startWhenOnline(onWait?: (e: OfflineError) => void): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.start();
+      } catch (e) {
+        if (!(e instanceof OfflineError)) throw e;
+        onWait?.(e);
+        await new Promise((r) => setTimeout(r, retryDelay(attempt)));
+      }
+    }
   }
 
   private get resumeFile() {

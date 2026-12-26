@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
-import { isConfigured } from '@easyserver/core';
+import { SIGN_IN_LOST, isConfigured } from '@easyserver/core';
+import { Confirm } from './components/Modal';
 import { Sidebar, TABS } from './components/Sidebar';
 import { revealTarget, setReducedMotion } from './components/Page';
 import { Button, Spinner, T } from './components/primitives';
@@ -17,7 +18,7 @@ import { ClientBackend } from './backend/client';
 import { ServerBackend } from './backend/server';
 import { DemoBackend } from './backend/demo';
 import type { Backend, SetupState } from './backend/types';
-import { navigate, setBackend, store, useApp, type Route } from './state';
+import { navigate, run, setBackend, store, useApp, type Route } from './state';
 import { refreshCatalog } from './catalog';
 import { useReducedMotion } from './platform';
 import { useTheme } from './theme';
@@ -51,18 +52,27 @@ export function App({ mode }: AppProps) {
     setReducedMotion(reduced);
   }, [reduced]);
 
+  const retry = useRef<ReturnType<typeof setTimeout>>();
+  const listening = useRef(false);
+  const [connecting, setConnecting] = useState(false);
+  const [askReset, setAskReset] = useState(false);
   const boot = async () => {
-    store.set({ bootError: null });
+    clearTimeout(retry.current);
+    setConnecting(true);
     try {
       if (b.setupState) {
-        b.onSetupChanged?.(setSetup);
+        if (!listening.current) b.onSetupChanged?.(setSetup);
+        listening.current = true;
         setSetup(await b.setupState());
       }
       await b.init((patch) => store.set(patch));
-      store.set({ booted: true });
+      store.set({ booted: true, bootError: null });
       refreshCatalog(true);
     } catch (e: any) {
       store.set({ bootError: e?.message ?? String(e) });
+      retry.current = setTimeout(boot, 5000);
+    } finally {
+      setConnecting(false);
     }
   };
   useEffect(() => {
@@ -112,7 +122,23 @@ export function App({ mode }: AppProps) {
         <T color="secondary" style={{ textAlign: 'center', maxWidth: 420, marginBottom: 16 }} selectable>
           {bootError}
         </T>
-        <Button kind="primary" title="Try Again" onPress={boot} />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {b.resetServer && bootError.startsWith(SIGN_IN_LOST) ? <Button title="Reset Server…" onPress={() => setAskReset(true)} /> : null}
+          <Button kind="primary" title="Try Again" onPress={boot} loading={connecting} />
+        </View>
+        {askReset ? (
+          <Confirm
+            title="Reset This Server?"
+            message="Every paired client loses access, and you’ll name and pair this computer again. Plugins stop, but their files stay here."
+            confirmLabel="Reset Server"
+            onCancel={() => setAskReset(false)}
+            onConfirm={async () => {
+              setAskReset(false);
+              await run('reset', 'Resetting', () => b.resetServer!());
+              boot();
+            }}
+          />
+        ) : null}
       </Centered>
     );
   }

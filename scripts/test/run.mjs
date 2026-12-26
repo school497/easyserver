@@ -5,7 +5,7 @@ import path from 'node:path';
 import { root } from '../env.mjs';
 
 // Independent suites, so they run side by side; each one's output prints when it finishes.
-const suites = ['selftest', 'packages'];
+const suites = ['selftest', 'packages', 'session'];
 const run = promisify(execFile);
 const results = await Promise.all([
   ...suites.map(async (name) => {

@@ -24,6 +24,7 @@ async function call(channel: string, ...args: any[]) {
  */
 export class ServerBackend implements Backend {
   mode = 'server' as const;
+  private listening = false;
 
   async init(push: (p: Partial<BackendState>) => void) {
     const apply = (snap: any) => {
@@ -36,7 +37,9 @@ export class ServerBackend implements Backend {
         plugins: [...snap.plugins].sort((a: any, b: any) => a.name.localeCompare(b.name)),
       });
     };
-    bridge().on('snapshot', apply);
+    // init runs again on every connection attempt; listen only once.
+    if (!this.listening) bridge().on('snapshot', apply);
+    this.listening = true;
     apply(await call('snapshot'));
   }
 

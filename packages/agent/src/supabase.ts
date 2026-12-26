@@ -41,15 +41,3 @@ export async function createAgentClient(): Promise<SupabaseClient> {
     realtime: transport ? { transport } : undefined,
   });
 }
-
-export async function ensureSignedIn(sb: SupabaseClient): Promise<string> {
-  const { data } = await sb.auth.getSession();
-  if (data.session?.user) return data.session.user.id;
-  const res = await sb.auth.signInAnonymously();
-  if (res.error) {
-    throw new Error(
-      `Could not sign in to Supabase (${res.error.message}). Make sure "Allow anonymous sign-ins" is on in Authentication > Sign In / Providers.`,
-    );
-  }
-  return res.data.user!.id;
-}

@@ -168,6 +168,23 @@ async function main() {
   await updated.plugins.stopAll();
   await updated.stop();
 
+  // Turned on before the network is up: the agent waits, then comes online as the same server.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    throw new TypeError('fetch failed');
+  }) as any;
+  const early = new Agent(() => {});
+  let waits = 0;
+  await early.startWhenOnline(() => {
+    waits++;
+    globalThis.fetch = realFetch;
+  });
+  assert.equal(waits, 1);
+  assert.equal(early.uid, agent.uid);
+  assert.equal(early.snapshot().server?.id, sid);
+  ok('started without a network: waits, then comes online as the same server');
+  await early.stop();
+
   await client.leave(sid);
   assert.equal(state.servers.length, 0);
   ok('client removes the server from its list');

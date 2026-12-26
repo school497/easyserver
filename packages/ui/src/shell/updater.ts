@@ -105,7 +105,8 @@ export class Updater {
       const m = await fetchManifest();
       const asset = m?.apps[this.kind]?.[platformKey()];
       this.set({ lastChecked: new Date().toISOString() });
-      if (!m || !newerVersion(m.version, app.getVersion())) return this.set({ state: 'up-to-date', version: m?.version }), this.status;
+      if (!m) return this.set({ state: 'error', error: 'No published version found yet.' }), this.status;
+      if (!newerVersion(m.version, app.getVersion())) return this.set({ state: 'up-to-date', version: m.version }), this.status;
       if (!asset) return this.set({ state: 'error', version: m.version, error: `Version ${m.version} has no build for this computer.` }), this.status;
       if (process.platform === 'linux' && !process.env.APPIMAGE) {
         return this.set({ state: 'error', version: m.version, error: `Version ${m.version} is out. Install it with your package manager, or use the AppImage for automatic updates.` }), this.status;

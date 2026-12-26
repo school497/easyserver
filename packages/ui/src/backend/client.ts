@@ -2,6 +2,7 @@ import { createClient, type RealtimeChannel, type SupabaseClient } from '@supaba
 import {
   SUPABASE_KEY,
   SUPABASE_URL,
+  ensureSession,
   seal,
   open as openSealed,
   generateKeyPair,
@@ -49,17 +50,24 @@ export class ClientBackend implements Backend {
   private pendingMfaFactor: string | null = null;
 
   constructor() {
-    this.sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
+    this.sb = this.newClient();
+  }
+
+  private newClient() {
+    return createClient(SUPABASE_URL, SUPABASE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, storageKey: 'easyserver.auth' },
     });
   }
 
   async init(push: (p: Partial<BackendState>) => void) {
     this.push = push;
-    const { data } = await this.sb.auth.getSession();
-    if (!data.session) {
-      const res = await this.sb.auth.signInAnonymously();
-      if (res.error) throw new Error(`Couldn't connect: ${res.error.message}`);
+    try {
+      await ensureSession(this.sb, { mayCreate: true });
+    } catch (e) {
+      // supabase-js repeats a failed refresh from memory for a minute; a new client really tries again.
+      this.sb.auth.stopAutoRefresh().catch(() => {});
+      this.sb = this.newClient();
+      throw e;
     }
     await this.refreshAccount();
     await this.afterSignIn();
