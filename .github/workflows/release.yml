@@ -36,7 +36,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci || npm ci   # retry once: package downloads occasionally fail on CI
       - if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/set-version.mjs ${{ github.ref_name }}
       - run: node scripts/test/run.mjs
@@ -61,7 +61,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci || npm ci   # retry once: package downloads occasionally fail on CI
       - if: startsWith(github.ref, 'refs/tags/v')
         run: node scripts/set-version.mjs ${{ github.ref_name }}
       - run: node scripts/build-cli.mjs
