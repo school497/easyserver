@@ -710,8 +710,8 @@ console.log(`Deleted ${count} notes.`);
 
 ## 13. Complete example B: wrapping an existing program
 
-Publishes a folder with Python's built-in web server. It shows `requires`, `seed`, an uploadable
-folder and an action that calls the program directly, with no script at all.
+Publishes a folder with Python. It shows `requires`, `seed`, an uploadable folder, a script in another
+language and an action that calls the program directly.
 
 <!-- example:static-site -->
 ### FILE: easyserver.plugin.json
@@ -727,7 +727,7 @@ folder and an action that calls the program directly, with no script at all.
   "category": "web-servers",
   "icon": "icon.svg",
   "platforms": ["darwin", "linux", "win32"],
-  "files": ["icon.svg", "site/index.html"],
+  "files": ["icon.svg", "scripts/serve.py", "site/index.html"],
   "requires": [
     {
       "id": "python",
@@ -751,13 +751,40 @@ folder and an action that calls the program directly, with no script at all.
   "seed": [{ "src": "site/index.html", "dest": "site/index.html" }],
   "run": {
     "command": "{{bin.python}}",
-    "args": ["-u", "-m", "http.server", "{{settings.port}}", "--bind", "0.0.0.0", "--directory", "{{dataDir}}/site"]
+    "args": ["-u", "{{pluginDir}}/scripts/serve.py", "{{settings.port}}", "{{dataDir}}/site"]
   },
   "health": { "type": "tcp", "target": "127.0.0.1:{{settings.port}}" },
   "links": [{ "label": "Open Website", "url": "http://{{host}}:{{settings.port}}/" }],
   "actions": [{ "id": "version", "label": "Show Python Version", "command": "{{bin.python}}", "args": ["--version"] }],
   "folders": [{ "id": "site", "label": "Website Files", "root": "{{dataDir}}/site", "description": "Everything here is published." }]
 }
+```
+
+### FILE: scripts/serve.py
+```python
+import functools
+import http.server
+import os
+import socketserver
+import sys
+
+port, folder = int(sys.argv[1]), sys.argv[2]
+
+
+# "python -m http.server" looks up this computer's own name before it listens, which can take
+# more than 15 seconds on a Mac. A plain threading server starts at once.
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"
+
+
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=folder)
+try:
+    server = Server(("0.0.0.0", port), handler)
+except OSError as error:
+    sys.exit(f"Couldn't use port {port}: {error}. Choose another port in Settings.")
+print(f"Publishing {folder} on port {port}")
+server.serve_forever()
 ```
 
 ### FILE: site/index.html
@@ -993,7 +1020,7 @@ Compress-Archive -Path my-app\* -DestinationPath my-app.zip -Force
 | `<Program> was not found` | No candidate exists and the install steps failed. Read the text after "Installer said" |
 | `Stopped unexpectedly (exit 0)` | The program went into the background or finished. Run it in the foreground |
 | `Stopped unexpectedly (exit 1)` | Read the Output log. Often a taken port, a missing file or a required setting |
-| `Running, but not answering health checks yet` | Slow start, wrong port or path in `health.target`, or not listening on `127.0.0.1` |
+| `Running, but not answering health checks yet` | Slow start (fine if it clears by itself), wrong port or path in `health.target`, or not listening on `127.0.0.1` |
 | `Stopping left something running` (test tool) | The script doesn't pass `SIGTERM` to its child, or the program needs `run.stop` |
 | Works on the server but not from another device | Listening on `127.0.0.1`, or the server's firewall blocks the port |
 

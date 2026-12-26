@@ -84,8 +84,14 @@ async function test(target: string | undefined, args: string[]) {
   const id = m.id;
   const step = (s: string) => out(`ok  ${s}`);
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const running = (when: string) => {
-    const s = pm.get(id);
+  const running = async (when: string) => {
+    let s = pm.get(id);
+    // A server only shows a note while an app is slow to start, so give it time here as well.
+    for (let i = 0; i < 60 && s.status === 'running' && s.detail; i++) {
+      if (await healthy(pm, id)) return out(`warning  ${when}: took more than 15 seconds to answer its health check`);
+      await wait(500);
+      s = pm.get(id);
+    }
     if (s.status !== 'running') throw new Failed(`${when}: ${s.status}. ${s.detail ?? ''}`);
     if (s.detail) throw new Failed(`${when}: ${s.detail} (health: ${m.health?.type} ${m.health?.target})`);
   };
@@ -104,10 +110,10 @@ async function test(target: string | undefined, args: string[]) {
     });
     if (Object.keys(settings).length) await pm.updateSettings(id, settings);
     await pm.start(id);
-    running('After starting');
+    await running('After starting');
     step(m.health ? `starts and answers its ${m.health.type} health check` : 'starts (add "health" so EasyServer can tell when it is ready)');
     await wait(seconds * 1000);
-    running(`After ${seconds} seconds`);
+    await running(`After ${seconds} seconds`);
     step(`still running after ${seconds} s`);
     for (const f of pluginFolders(m)) await pm.listFiles(id, f.id);
     step(`folders open: ${pluginFolders(m).map((f) => f.label).join(', ')}`);
@@ -123,7 +129,7 @@ async function test(target: string | undefined, args: string[]) {
       step(`action "${a.label}"`);
     }
     await pm.restart(id);
-    running('After restarting');
+    await running('After restarting');
     step('restarts');
     await pm.stop(id);
     if (m.health && (await healthy(pm, id))) throw new Failed('Stopping left something running: the health check still answers. Forward SIGTERM to child processes, or add run.stop.');

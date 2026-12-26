@@ -20,5 +20,7 @@ if (results.includes(false)) process.exit(1);
 async function exec(name, args) {
   const r = await run(process.execPath, args, { cwd: root, maxBuffer: 1e7 }).then((x) => ({ ...x, ok: true }), (e) => ({ stdout: e.stdout, stderr: e.stderr, ok: false }));
   console.log(`── ${name}${r.ok ? '' : ' FAILED'}\n${r.stdout}${r.stderr}`);
+  // GitHub shows these on the run's page, so a failure can be read without opening the log.
+  if (!r.ok && process.env.GITHUB_ACTIONS) console.log(`::error title=${name}::${`${r.stdout}${r.stderr}`.slice(-3000).replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);
   return r.ok;
 }
