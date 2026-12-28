@@ -44,6 +44,8 @@ export interface Requirement {
   install?: Partial<Record<Platform, (string | CommandStep)[]>>;
   /** Shown when the binary can't be found or installed. */
   hint?: string;
+  /** Run the install steps again on every update, for programs built from files in the package. */
+  refresh?: boolean;
 }
 
 export const SETTING_TYPES = [

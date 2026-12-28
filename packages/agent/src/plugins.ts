@@ -29,6 +29,7 @@ import {
 } from '@easyserver/core';
 import { ensureDir, readJson, writeJson, safeJoin, tailFile, render, errMsg, type Logger } from './util';
 import { lanAddress } from './metrics';
+import { carryFiles, installKey, moveDir, recordShipped, removeDir } from './update';
 import { buildCommand, resolveCandidate, scriptEnv, type CommandSpec } from './runtime';
 
 export interface InstalledRecord {
@@ -76,7 +77,22 @@ export class PluginManager {
 
   constructor(private host: PluginHost) {
     this.records = readJson(this.indexFile, {});
-    for (const id of Object.keys(this.records)) this.status.set(id, { status: 'stopped', detail: null });
+    for (const id of Object.keys(this.records)) {
+      this.status.set(id, { status: 'stopped', detail: null });
+      // The computer went off halfway through an update: the record still describes the old version.
+      const { pkg } = this.dirs(id);
+      if (!fs.existsSync(pkg + '.old')) continue;
+      try {
+        const installed = readJson<any>(path.join(pkg, 'easyserver.plugin.json'), null);
+        if (installed?.version === this.records[id].manifest.version) fs.rmSync(pkg + '.old', { recursive: true, force: true });
+        else {
+          fs.rmSync(pkg, { recursive: true, force: true });
+          fs.renameSync(pkg + '.old', pkg);
+        }
+      } catch (e) {
+        host.log('warn', `[${id}] couldn't finish an interrupted update: ${errMsg(e)}`);
+      }
+    }
   }
 
   private get indexFile() {
@@ -153,21 +169,21 @@ export class PluginManager {
     if (this.status.get(m.id)?.status === 'installing') throw new Error(`${m.name} is already being installed.`);
 
     const existing = this.records[m.id];
-    const desired = existing?.desired ?? 'stopped';
+    const before = this.status.get(m.id);
     const d = this.dirs(m.id);
+    const staging = d.pkg + '.new';
+    const previous = d.pkg + '.old';
     this.status.set(m.id, { status: 'installing', detail: 'Copying files' });
     if (!existing) {
       this.records[m.id] = { manifest: m, settings: defaultSettings(m), sourceUrl, desired: 'stopped', installedAt: new Date().toISOString() };
     }
     this.host.onChange(m.id);
 
+    let stopped = false;
+    let swapped = false;
     try {
-      if (existing) {
-        await this.stop(m.id, false);
-        this.setStatus(m.id, 'installing', 'Copying files');
-      }
-      const staging = d.pkg + '.new';
-      fs.rmSync(staging, { recursive: true, force: true });
+      // The new version is unpacked next to the old one, which keeps running until everything is there.
+      await removeDir(staging);
       ensureDir(staging);
       let total = 0;
       await fetchAll((file, data) => {
@@ -178,23 +194,40 @@ export class PluginManager {
         fs.writeFileSync(dest, data);
       });
       fs.writeFileSync(path.join(staging, 'easyserver.plugin.json'), manifestText);
-      fs.rmSync(d.pkg, { recursive: true, force: true });
-      fs.renameSync(staging, d.pkg);
+      recordShipped(staging, m.files);
+
+      const outdated = new Set<string>();
+      if (existing) {
+        stopped = true;
+        await this.stop(m.id, false);
+        this.setStatus(m.id, 'installing', 'Replacing the old version');
+        const kept = carryFiles(d.pkg, staging, existing.manifest.files);
+        if (kept.length) this.host.log('info', `[${m.id}] kept ${kept.join(', ')}`);
+        const plat = process.platform as Platform;
+        for (const r of m.requires ?? []) {
+          const old = existing.manifest.requires?.find((x) => x.id === r.id);
+          if (r.refresh || installKey(old, plat, d.pkg) !== installKey(r, plat, staging)) outdated.add(r.id);
+        }
+        await removeDir(previous);
+        if (fs.existsSync(d.pkg)) await moveDir(d.pkg, previous);
+        swapped = true;
+      }
+      await moveDir(staging, d.pkg);
       [d.runtime, d.data, d.logs].forEach((p) => ensureDir(p));
 
       this.records[m.id] = {
         manifest: m,
         settings: existing ? carrySettings(m, existing.settings) : defaultSettings(m),
         sourceUrl,
-        desired,
+        // Read now: Start or Stop may have been pressed while files were downloading.
+        desired: existing?.desired ?? 'stopped',
         installedAt: existing?.installedAt ?? new Date().toISOString(),
       };
-      this.save();
       this.icons.delete(m.id);
       this.resolved.delete(m.id);
 
       this.setStatus(m.id, 'installing', 'Checking requirements');
-      await this.resolveRequirements(m.id, true);
+      await this.resolveRequirements(m.id, true, outdated);
 
       for (const s of m.seed ?? []) {
         const dest = safeJoin(d.data, s.dest);
@@ -203,22 +236,38 @@ export class PluginManager {
           fs.cpSync(safeJoin(d.pkg, s.src), dest, { recursive: true });
         }
       }
-      this.setStatus(m.id, 'stopped');
-      this.host.log('info', `Installed ${m.name} ${m.version}`);
-      if (this.records[m.id].desired === 'running') await this.start(m.id);
-      return this.get(m.id);
+      this.save();
     } catch (e) {
+      await removeDir(staging).catch(() => {});
       if (!existing) {
         delete this.records[m.id];
         this.save();
         this.status.delete(m.id);
         fs.rmSync(d.root, { recursive: true, force: true });
         this.host.onChange(m.id, true);
-      } else {
-        this.setStatus(m.id, 'error', errMsg(e));
+        throw e;
       }
-      throw e;
+      if (swapped) {
+        await removeDir(d.pkg);
+        if (fs.existsSync(previous)) await moveDir(previous, d.pkg);
+        this.records[m.id] = existing;
+        this.icons.delete(m.id);
+        this.resolved.delete(m.id);
+      }
+      if (stopped) {
+        this.setStatus(m.id, 'stopped');
+        if (existing.desired === 'running') this.start(m.id, false).catch((err) => this.host.log('error', `[${m.id}] ${errMsg(err)}`));
+      } else {
+        this.setStatus(m.id, before?.status ?? 'stopped', before?.detail ?? null);
+      }
+      throw new Error(`The update failed, so version ${existing.manifest.version} is still installed. ${errMsg(e)}`);
     }
+
+    await removeDir(previous).catch(() => {}); // the next update removes it otherwise
+    this.setStatus(m.id, 'stopped');
+    this.host.log('info', `${existing ? `Updated ${m.name} from ${existing.manifest.version} to` : `Installed ${m.name}`} ${m.version}`);
+    if (this.records[m.id].desired === 'running') await this.start(m.id);
+    return this.get(m.id);
   }
 
   /** data: URL of the icon for plugins installed from a zip; the store has icons for the rest. */
@@ -280,7 +329,8 @@ export class PluginManager {
     };
   }
 
-  private async resolveRequirements(id: string, allowInstall: boolean) {
+  /** `outdated`: requirements whose install steps run again if the app keeps its own copy of the program. */
+  private async resolveRequirements(id: string, allowInstall: boolean, outdated = new Set<string>()) {
     const { manifest: m } = this.records[id];
     const plat = process.platform as Platform;
     const out = { bin: {} as Record<string, string>, req: {} as Record<string, Record<string, string>> };
@@ -299,13 +349,19 @@ export class PluginManager {
       };
       let hit = find();
       let installLog = '';
-      if (!hit && allowInstall && this.host.installRequirements !== false && r.install?.[plat]?.length) {
-        this.setStatus(id, 'installing', `Installing ${r.label}`);
+      // Programs elsewhere on the computer are shared, so an update leaves those alone.
+      const own = !!hit && path.resolve(hit.path).startsWith(path.resolve(this.dirs(id).root) + path.sep);
+      const refresh = own && outdated.has(r.id);
+      if ((!hit || refresh) && allowInstall && this.host.installRequirements !== false && r.install?.[plat]?.length) {
+        this.setStatus(id, 'installing', `${refresh ? 'Updating' : 'Installing'} ${r.label}`);
         const logFile = path.join(this.dirs(id).logs, 'install.log');
         for (const step of r.install[plat]!) {
           const code = await runInstallStep(step, ctx, logFile);
           this.host.log('info', `[${id}] install step exited ${code}`);
-          if (code !== 0) break;
+          if (code !== 0) {
+            if (refresh) throw new Error(`${r.label} couldn't be updated. ${r.hint ?? ''} Installer said: ${tailFile(logFile, 4).join(' ').trim().slice(-400)}`);
+            break;
+          }
         }
         hit = find();
         // The log goes away with a failed first install, so keep its last lines in the error.

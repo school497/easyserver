@@ -161,6 +161,7 @@ const MANIFEST: Shape = {
           candidates: perPlatform({ list: { obj: { path: 'string', vars: { map: 'string' } }, need: ['path'] } }),
           install: perPlatform({ list: { or: ['string', { obj: command, need: ['command'] }] } }),
           hint: 'string',
+          refresh: 'boolean',
         },
       },
     },

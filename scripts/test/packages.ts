@@ -151,6 +151,68 @@ async function agent() {
   assert.equal(fs.readFileSync(path.join(pm.dirs(id).data, 'keep.txt'), 'utf8'), 'mine');
   ok('updating keeps data and settings (even with a required one still empty) and starts it again');
 
+  // The app saved things beside its code: edited and new config files move over, code never does.
+  const pkgDir = pm.dirs(id).pkg;
+  const at = (f: string) => path.join(pkgDir, f);
+  const read = (f: string) => fs.readFileSync(at(f), 'utf8');
+  const shipConf = (m: any, reply: string, extra: Record<string, Uint8Array>) => makePluginZip({ ...files({ ...m, files: [...m.files, ...Object.keys(extra)] }, reply), ...extra });
+  await send(shipConf(v2, 'two', { 'edited.yaml': enc('v2'), 'same.yaml': enc('v2') }));
+  fs.writeFileSync(at('edited.yaml'), 'mine');
+  fs.mkdirSync(at('state'));
+  fs.writeFileSync(at('state/app.db'), 'rows');
+  fs.writeFileSync(at('scripts/stale.mjs'), 'old code');
+  fs.appendFileSync(at('scripts/lib.mjs'), '// edited code');
+  await pm.updateSettings(id, { token: 'secret', mode: 'fast' });
+  const v3 = { ...v2, version: '1.2.0' };
+  for (const reply of ['three', 'four']) {
+    // Twice: files kept by one update must survive the next one too.
+    await send(shipConf(v3, reply, { 'edited.yaml': enc('v3'), 'same.yaml': enc('v3') }));
+    assert.equal(await get(), reply);
+    assert.deepEqual([read('edited.yaml'), read('same.yaml'), read('state/app.db')], ['mine', 'v3', 'rows']);
+    assert.ok(!fs.existsSync(at('scripts/stale.mjs')) && !read('scripts/lib.mjs').includes('edited'));
+    assert.deepEqual(pm.get(id).record.settings, { port, token: 'secret', mode: 'fast' });
+  }
+  assert.deepEqual(fs.readdirSync(pm.dirs(id).root).sort(), ['data', 'logs', 'package', 'runtime']);
+  assert.equal(pm.list().length, 1);
+  ok('a new zip replaces the code and keeps settings, edited config files and databases, update after update');
+
+  // A program the app downloads for itself: installed again only when the way to install it changed.
+  const withTool = (v: string, tool: string, patch: any = {}) => {
+    const steps = [{ command: '@node', args: ['{{pluginDir}}/scripts/get.mjs'] }];
+    const c = [{ path: '{{dataDir}}/bin/tool.txt' }];
+    const get = tool === 'fail' ? 'process.exit(1);' : `import fs from 'node:fs';\nconst d = process.env.ES_DATA_DIR + '/bin';\nfs.mkdirSync(d, { recursive: true });\nfs.appendFileSync(d + '/tool.txt', '${tool} ');\n`;
+    const man = { ...v3, version: v, files: [...v3.files, 'scripts/get.mjs'], requires: [{ id: 'tool', label: 'Tool', candidates: { darwin: c, linux: c, win32: c }, install: { darwin: steps, linux: steps, win32: steps }, ...patch }] };
+    return makePluginZip({ ...files(man, v), 'scripts/get.mjs': enc(get) });
+  };
+  const toolRuns = () => fs.readFileSync(path.join(pm.dirs(id).data, 'bin/tool.txt'), 'utf8').trim();
+  await send(withTool('2.0.0', 'a'));
+  await send(withTool('2.0.1', 'a'));
+  assert.equal(toolRuns(), 'a');
+  await send(withTool('2.1.0', 'b'));
+  assert.equal(toolRuns(), 'a b');
+  await send(withTool('2.1.1', 'b', { refresh: true }));
+  assert.equal(toolRuns(), 'a b b');
+  ok('a program the app keeps for itself is installed again when its install script changed, or with "refresh"');
+
+  await assert.rejects(send(withTool('3.0.0', 'fail')), /version 2\.1\.1 is still installed.*Tool couldn't be updated/s);
+  for (let i = 0; i < 100 && pm.get(id).status !== 'running'; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(pm.get(id).status, 'running');
+  assert.equal(pm.get(id).record.manifest.version, '2.1.1');
+  assert.equal(await get(), '2.1.1');
+  assert.deepEqual([read('edited.yaml'), pm.get(id).record.settings.token], ['mine', 'secret']);
+  ok('a failed update puts the old version back and starts it again');
+
+  // Power lost between moving the old version away and finishing the new one.
+  await pm.stop(id);
+  fs.renameSync(pkgDir, pkgDir + '.old');
+  fs.mkdirSync(pkgDir);
+  const again = new PluginManager((pm as any).host);
+  assert.equal(JSON.parse(read('easyserver.plugin.json')).version, '2.1.1');
+  assert.ok(!fs.existsSync(pkgDir + '.old') && again.get(id));
+  await send(makePluginZip(files(v2, 'two')));
+  await pm.start(id);
+  ok('an update cut off halfway is undone at the next launch');
+
   await assert.rejects(send(zipSync({ 'easyserver.plugin.json': enc('{}') })), /problems/);
   await assert.rejects(send(makePluginZip(files(m)), 'other-server/a'), /another server/);
   assert.equal(await get(), 'two');

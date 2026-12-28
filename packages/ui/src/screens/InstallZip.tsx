@@ -40,6 +40,8 @@ export function InstallZipSheet({ file }: { file: LocalFile }) {
   const { pkg, problems } = useMemo(() => read(file), [file]);
   const server = useApp(selectedServer);
   const installed = useApp((s) => (pkg ? s.plugins.find((p) => p.plugin_id === pkg.manifest.id) : undefined));
+  // An AI sometimes gives the new version another id, which would quietly install a second copy.
+  const twin = useApp((s) => (pkg && !installed ? s.plugins.find((p) => !p.source_url && p.name.trim().toLowerCase() === pkg.manifest.name.trim().toLowerCase()) : undefined));
   const [step, setStep] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const close = () => store.set({ zip: null });
@@ -81,7 +83,7 @@ export function InstallZipSheet({ file }: { file: LocalFile }) {
     try {
       const id = await backend().installZip(file, setStep);
       close();
-      toast(`${m.name} is installed.`);
+      toast(installed ? `${m.name} is now version ${m.version}.` : `${m.name} is installed.`);
       navigate('plugins', { kind: 'plugin', pluginId: id });
     } catch (e: any) {
       setError(e?.message ?? String(e));
@@ -106,7 +108,12 @@ export function InstallZipSheet({ file }: { file: LocalFile }) {
       {installed ? (
         <T style={{ marginBottom: 10 }}>
           Replaces version {installed.version}
-          {installed.source_url ? ' from the plugin store' : ''} on {serverName}. Its settings and files are kept.
+          {installed.source_url ? ' from the plugin store' : ''} on {serverName}. Its settings, configuration and data are kept.
+        </T>
+      ) : null}
+      {twin ? (
+        <T style={{ marginBottom: 10 }}>
+          {m.name} is already installed with a different ID, so this adds a second copy. To update it instead, set “id” in easyserver.plugin.json to {twin.plugin_id} and zip it again.
         </T>
       ) : null}
       {wrongOs ? (

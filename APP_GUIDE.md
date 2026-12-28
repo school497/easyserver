@@ -96,9 +96,24 @@ All paths use forward slashes on every system, including Windows, and may contai
 4. `seed` files are copied into `{{dataDir}}`, only where the destination doesn't exist yet.
 5. The app is now **Stopped**. It does not start by itself; the person presses **Start**.
 
-Installing a zip whose `id` is already installed is an **update**: the app stops, its files are
-replaced, `{{dataDir}}` is kept, and settings that are still valid are kept. It starts again if it was
-running.
+### Update
+
+Installing a zip whose `id` is already installed is an **update**. **Keep `id` and every setting's `key`
+the same between versions**; a new `id` installs a second app, and a renamed key loses its value.
+
+1. The app stops and `{{pluginDir}}` is replaced. Files the new version doesn't ship are gone.
+2. `{{dataDir}}`, `{{runtimeDir}}` and `{{logsDir}}` are kept. So are the values of settings the new
+   version still has and still accepts; new settings get their default.
+3. As a safety net, configuration and database files (`.json`, `.yaml`, `.toml`, `.ini`, `.conf`, `.env`,
+   `.txt`, `.csv`, `.db` and similar) that were created or edited in `{{pluginDir}}` are carried over and win over the shipped
+   ones. Don't rely on it: write to `{{dataDir}}`.
+4. A program the app keeps in its own folders is installed again if its `install` steps, or the scripts
+   they run, changed. Set `refresh` on the requirement to do it on every update, for example when it is
+   compiled from files in the zip ([section 9](#9-programs-the-app-needs-requires)).
+5. It starts again if it was running. If a step before that fails, the old version is put back.
+
+New code must read data written by older versions: add missing keys to old config files instead of
+replacing them, and upgrade databases in place.
 
 ### Start
 
@@ -507,6 +522,7 @@ Leave this out if the app only uses `@node`.
 | `candidates` | object | yes | For **every** platform in `platforms`, at least one `{ "path", "vars" }`. The first path that exists wins |
 | `install` | object | no | Per platform, steps to run in order when no candidate exists |
 | `hint` | string | no | What to do by hand. Shown when the program still isn't found. Always write one |
+| `refresh` | boolean | no | `true` runs the install steps again on every update. Only for a program kept in the app's own folders, e.g. one compiled from files in the zip. The steps must replace the old copy |
 
 **Candidate paths**
 

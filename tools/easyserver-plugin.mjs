@@ -2,9 +2,9 @@
 // Generated from scripts/plugin-tool.ts by `npm run build:plugin-tool`. Do not edit.
 
 // scripts/plugin-tool.ts
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 import os3 from "node:os";
-import path4 from "node:path";
+import path5 from "node:path";
 
 // packages/core/src/config.ts
 function env(name) {
@@ -1306,7 +1306,8 @@ var MANIFEST = {
           label: "string",
           candidates: perPlatform({ list: { obj: { path: "string", vars: { map: "string" } }, need: ["path"] } }),
           install: perPlatform({ list: { or: ["string", { obj: command, need: ["command"] }] } }),
-          hint: "string"
+          hint: "string",
+          refresh: "boolean"
         }
       }
     },
@@ -1405,9 +1406,9 @@ function checkShape(v, s, at, errors, warnings) {
   }
   for (const k of s.need ?? []) if (v[k] === void 0) errors.push(`${at ? at + "." : ""}${k} is missing`);
   for (const [k, x] of Object.entries(v)) {
-    const path5 = at ? `${at}.${k}` : k;
-    if (!Object.prototype.hasOwnProperty.call(s.obj, k)) warnings.push(`${path5} isn't a known key and is ignored`);
-    else if (x !== void 0) checkShape(x, s.obj[k], path5, errors, warnings);
+    const path6 = at ? `${at}.${k}` : k;
+    if (!Object.prototype.hasOwnProperty.call(s.obj, k)) warnings.push(`${path6} isn't a known key and is ignored`);
+    else if (x !== void 0) checkShape(x, s.obj[k], path6, errors, warnings);
   }
 }
 var FILTERS = ["json", "lines", "space", "quote"];
@@ -1665,8 +1666,8 @@ var SAFE = /^[A-Za-z0-9._\-/]+$/;
 function rawUrl(loc, file) {
   if (!SAFE.test(file) || file.split("/").includes("..")) throw new Error(`Unsafe file path: ${file}`);
   const enc = (s) => s.split("/").map(encodeURIComponent).join("/");
-  const path5 = [loc.dir, file].filter(Boolean).join("/");
-  return `https://raw.githubusercontent.com/${enc(loc.owner)}/${enc(loc.repo)}/${enc(loc.ref)}/${enc(path5)}`;
+  const path6 = [loc.dir, file].filter(Boolean).join("/");
+  return `https://raw.githubusercontent.com/${enc(loc.owner)}/${enc(loc.repo)}/${enc(loc.ref)}/${enc(path6)}`;
 }
 var manifestUrl = (loc) => rawUrl(loc, MANIFEST_FILE);
 
@@ -1684,8 +1685,8 @@ async function deriveAesKey(priv, pub, salt, usage) {
   const hk = await subtle().importKey("raw", bits2, "HKDF", false, ["deriveKey"]);
   return subtle().deriveKey({ name: "HKDF", hash: "SHA-256", salt: buf(salt), info: buf(INFO) }, hk, { name: "AES-GCM", length: 256 }, false, [usage]);
 }
-var aad = (serverId, path5) => new TextEncoder().encode(`${serverId}
-${path5}`);
+var aad = (serverId, path6) => new TextEncoder().encode(`${serverId}
+${path6}`);
 function toB64(bytes) {
   let s = "";
   for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
@@ -1701,14 +1702,14 @@ async function sha256Hex(data) {
   const h = new Uint8Array(await subtle().digest("SHA-256", buf(data)));
   return Array.from(h, (b) => b.toString(16).padStart(2, "0")).join("");
 }
-async function seal(serverPublicJwk, serverId, path5, plain) {
+async function seal(serverPublicJwk, serverId, path6, plain) {
   const c = globalThis.crypto;
   const serverPub = await subtle().importKey("jwk", serverPublicJwk, ECDH, false, []);
   const eph = await subtle().generateKey(ECDH, true, ["deriveBits"]);
   const iv = c.getRandomValues(new Uint8Array(12));
   const salt = c.getRandomValues(new Uint8Array(16));
   const key = await deriveAesKey(eph.privateKey, serverPub, salt, "encrypt");
-  const ct = await subtle().encrypt({ name: "AES-GCM", iv: buf(iv), additionalData: buf(aad(serverId, path5)) }, key, buf(plain));
+  const ct = await subtle().encrypt({ name: "AES-GCM", iv: buf(iv), additionalData: buf(aad(serverId, path6)) }, key, buf(plain));
   return {
     epk: await subtle().exportKey("jwk", eph.publicKey),
     iv: toB64(iv),
@@ -1717,12 +1718,12 @@ async function seal(serverPublicJwk, serverId, path5, plain) {
     ciphertext: new Uint8Array(ct)
   };
 }
-async function open(serverPrivateJwk, serverId, path5, sealed, ciphertext) {
+async function open(serverPrivateJwk, serverId, path6, sealed, ciphertext) {
   const priv = await subtle().importKey("jwk", serverPrivateJwk, ECDH, false, ["deriveBits"]);
   const epk = await subtle().importKey("jwk", sealed.epk, ECDH, false, []);
   const key = await deriveAesKey(priv, epk, fromB64(sealed.salt), "decrypt");
   const plain = new Uint8Array(
-    await subtle().decrypt({ name: "AES-GCM", iv: buf(fromB64(sealed.iv)), additionalData: buf(aad(serverId, path5)) }, key, buf(ciphertext))
+    await subtle().decrypt({ name: "AES-GCM", iv: buf(fromB64(sealed.iv)), additionalData: buf(aad(serverId, path6)) }, key, buf(ciphertext))
   );
   if (await sha256Hex(plain) !== sealed.sha256) throw new Error("Checksum mismatch");
   return plain;
@@ -1738,9 +1739,9 @@ var UPDATE_MODES = [
 ];
 
 // packages/agent/src/plugins.ts
-import fs3 from "node:fs";
+import fs4 from "node:fs";
 import os2 from "node:os";
-import path3 from "node:path";
+import path4 from "node:path";
 import net from "node:net";
 import { spawn, execFile } from "node:child_process";
 
@@ -1849,13 +1850,73 @@ function lanAddress() {
   return "127.0.0.1";
 }
 
-// packages/agent/src/runtime.ts
+// packages/agent/src/update.ts
+import crypto from "node:crypto";
 import fs2 from "node:fs";
 import path2 from "node:path";
+var SHIPPED = ".easyserver-files.json";
+var MANIFEST2 = "easyserver.plugin.json";
+var KEEP = /(^|\/)\.env(\.[^/]*)?$|\.(json|ya?ml|toml|ini|cfg|conf|config|env|properties|xml|plist|txt|csv|pem|key|crt|(db|sqlite3?)(-wal|-shm|-journal)?)$/i;
+var NEVER_KEEP = /(^|\/)(package(-lock)?\.json|requirements\.txt|easyserver\.plugin\.json|\.easyserver-files\.json)$/i;
+var SKIP_DIRS = /^(node_modules|\.?venv|__pycache__|\.git)$/i;
+var sha256 = (file) => crypto.createHash("sha256").update(fs2.readFileSync(file)).digest("hex");
+function recordShipped(pkg, files) {
+  fs2.writeFileSync(path2.join(pkg, SHIPPED), JSON.stringify(Object.fromEntries(files.map((f) => [f, sha256(path2.join(pkg, f))]))));
+}
+function carryFiles(oldPkg, newPkg, oldFiles) {
+  if (!fs2.existsSync(oldPkg)) return [];
+  const shipped = readJson(path2.join(oldPkg, SHIPPED), null);
+  const manifest = path2.join(oldPkg, MANIFEST2);
+  const installedAt = fs2.existsSync(manifest) ? fs2.statSync(manifest).mtimeMs : 0;
+  const untouched = (rel, full) => {
+    if (!oldFiles.includes(rel)) return false;
+    return shipped?.[rel] ? shipped[rel] === sha256(full) : fs2.statSync(full).mtimeMs <= installedAt + 2e3;
+  };
+  const kept = [];
+  const walk = (dir) => {
+    for (const e of fs2.readdirSync(path2.join(oldPkg, dir), { withFileTypes: true })) {
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.test(e.name)) walk(rel);
+        continue;
+      }
+      const full = path2.join(oldPkg, rel);
+      if (!e.isFile() || !KEEP.test(rel) || NEVER_KEEP.test(rel) || untouched(rel, full)) continue;
+      const dest = path2.join(newPkg, rel);
+      ensureDir(path2.dirname(dest));
+      fs2.copyFileSync(full, dest);
+      kept.push(rel);
+    }
+  };
+  walk("");
+  return kept;
+}
+function installKey(r, plat, pkg) {
+  const steps = JSON.stringify(r?.install?.[plat] ?? null);
+  const scripts = [...new Set([...steps.matchAll(/\{\{\s*pluginDir\s*\}\}\/([^"'\s\\{}]+)/g)].map((m) => m[1]))];
+  return steps + scripts.map((f) => fs2.existsSync(path2.join(pkg, f)) ? sha256(path2.join(pkg, f)) : "").join();
+}
+async function moveDir(from, to, ms = 1e4) {
+  const until = Date.now() + ms;
+  for (; ; ) {
+    try {
+      return fs2.renameSync(from, to);
+    } catch (e) {
+      if (!["EBUSY", "EPERM", "EACCES", "ENOTEMPTY"].includes(e?.code)) throw e;
+      if (Date.now() > until) throw new Error("Its files are in use by another program. Close it, then try again.");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
+}
+var removeDir = (dir) => fs2.promises.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+
+// packages/agent/src/runtime.ts
+import fs3 from "node:fs";
+import path3 from "node:path";
 function nodeRuntime() {
   const exe = process.execPath;
   if (process.versions.electron) return { command: exe, prefix: [], env: { ELECTRON_RUN_AS_NODE: "1" } };
-  const base = path2.basename(exe).toLowerCase();
+  const base = path3.basename(exe).toLowerCase();
   if (process.versions.bun && !/^bun(\.exe)?$/.test(base)) return { command: exe, prefix: ["__run-script"], env: {} };
   return { command: exe, prefix: [], env: {} };
 }
@@ -1889,12 +1950,12 @@ function scriptEnv(ctx) {
 }
 function which(name) {
   const exts = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";").map((e) => e.toLowerCase()) : [""];
-  for (const dir of (process.env.PATH ?? "").split(path2.delimiter)) {
+  for (const dir of (process.env.PATH ?? "").split(path3.delimiter)) {
     if (!dir) continue;
     for (const ext of ["", ...exts]) {
-      const p = path2.join(dir, name + ext);
+      const p = path3.join(dir, name + ext);
       try {
-        if (fs2.statSync(p).isFile()) return p;
+        if (fs3.statSync(p).isFile()) return p;
       } catch {
       }
     }
@@ -1905,7 +1966,7 @@ function resolveCandidate(pattern, ctx) {
   const rendered = render(pattern, ctx).replace(/\\/g, "/");
   if (!rendered) return null;
   if (rendered.startsWith("@path:")) return which(rendered.slice(6))?.replace(/\\/g, "/") ?? null;
-  if (!rendered.includes("*")) return fs2.existsSync(rendered) ? rendered : null;
+  if (!rendered.includes("*")) return fs3.existsSync(rendered) ? rendered : null;
   const parts = rendered.split("/");
   let bases = [parts[0] === "" ? "/" : parts[0] + "/"];
   for (let i = 1; i < parts.length; i++) {
@@ -1914,17 +1975,17 @@ function resolveCandidate(pattern, ctx) {
     const next = [];
     for (const b of bases) {
       if (!seg.includes("*")) {
-        const p = path2.posix.join(b, seg);
-        if (fs2.existsSync(p)) next.push(p);
+        const p = path3.posix.join(b, seg);
+        if (fs3.existsSync(p)) next.push(p);
         continue;
       }
       const re = new RegExp("^" + seg.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$", "i");
       let names = [];
       try {
-        names = fs2.readdirSync(b);
+        names = fs3.readdirSync(b);
       } catch {
       }
-      for (const n of names) if (re.test(n)) next.push(path2.posix.join(b, n));
+      for (const n of names) if (re.test(n)) next.push(path3.posix.join(b, n));
     }
     bases = next.sort((a, z) => z.localeCompare(a, void 0, { numeric: true }));
     if (!bases.length) return null;
@@ -1937,7 +1998,21 @@ var PluginManager = class {
   constructor(host) {
     this.host = host;
     this.records = readJson(this.indexFile, {});
-    for (const id of Object.keys(this.records)) this.status.set(id, { status: "stopped", detail: null });
+    for (const id of Object.keys(this.records)) {
+      this.status.set(id, { status: "stopped", detail: null });
+      const { pkg } = this.dirs(id);
+      if (!fs4.existsSync(pkg + ".old")) continue;
+      try {
+        const installed = readJson(path4.join(pkg, "easyserver.plugin.json"), null);
+        if (installed?.version === this.records[id].manifest.version) fs4.rmSync(pkg + ".old", { recursive: true, force: true });
+        else {
+          fs4.rmSync(pkg, { recursive: true, force: true });
+          fs4.renameSync(pkg + ".old", pkg);
+        }
+      } catch (e) {
+        host.log("warn", `[${id}] couldn't finish an interrupted update: ${errMsg(e)}`);
+      }
+    }
   }
   records;
   status = /* @__PURE__ */ new Map();
@@ -1947,19 +2022,19 @@ var PluginManager = class {
   icons = /* @__PURE__ */ new Map();
   healthTimers = /* @__PURE__ */ new Map();
   get indexFile() {
-    return path3.join(this.host.home, "plugins.json");
+    return path4.join(this.host.home, "plugins.json");
   }
   save() {
     writeJson(this.indexFile, this.records);
   }
   dirs(id) {
-    const root = path3.join(this.host.home, "plugins", id);
+    const root = path4.join(this.host.home, "plugins", id);
     return {
       root,
-      pkg: path3.join(root, "package"),
-      runtime: path3.join(root, "runtime"),
-      data: path3.join(root, "data"),
-      logs: path3.join(root, "logs")
+      pkg: path4.join(root, "package"),
+      runtime: path4.join(root, "runtime"),
+      data: path4.join(root, "data"),
+      logs: path4.join(root, "logs")
     };
   }
   list() {
@@ -2012,68 +2087,100 @@ var PluginManager = class {
     if (!m.platforms.includes(process.platform)) throw new Error(`${m.name} doesn't support ${process.platform}.`);
     if (this.status.get(m.id)?.status === "installing") throw new Error(`${m.name} is already being installed.`);
     const existing = this.records[m.id];
-    const desired = existing?.desired ?? "stopped";
+    const before = this.status.get(m.id);
     const d = this.dirs(m.id);
+    const staging = d.pkg + ".new";
+    const previous = d.pkg + ".old";
     this.status.set(m.id, { status: "installing", detail: "Copying files" });
     if (!existing) {
       this.records[m.id] = { manifest: m, settings: defaultSettings(m), sourceUrl, desired: "stopped", installedAt: (/* @__PURE__ */ new Date()).toISOString() };
     }
     this.host.onChange(m.id);
+    let stopped = false;
+    let swapped = false;
     try {
-      if (existing) {
-        await this.stop(m.id, false);
-        this.setStatus(m.id, "installing", "Copying files");
-      }
-      const staging = d.pkg + ".new";
-      fs3.rmSync(staging, { recursive: true, force: true });
+      await removeDir(staging);
       ensureDir(staging);
       let total = 0;
       await fetchAll((file, data) => {
         total += data.length;
         if (data.length > MAX_PLUGIN_FILE || total > MAX_PLUGIN_TOTAL) throw new Error("Plugin files are too large.");
         const dest = safeJoin(staging, file);
-        ensureDir(path3.dirname(dest));
-        fs3.writeFileSync(dest, data);
+        ensureDir(path4.dirname(dest));
+        fs4.writeFileSync(dest, data);
       });
-      fs3.writeFileSync(path3.join(staging, "easyserver.plugin.json"), manifestText);
-      fs3.rmSync(d.pkg, { recursive: true, force: true });
-      fs3.renameSync(staging, d.pkg);
+      fs4.writeFileSync(path4.join(staging, "easyserver.plugin.json"), manifestText);
+      recordShipped(staging, m.files);
+      const outdated = /* @__PURE__ */ new Set();
+      if (existing) {
+        stopped = true;
+        await this.stop(m.id, false);
+        this.setStatus(m.id, "installing", "Replacing the old version");
+        const kept = carryFiles(d.pkg, staging, existing.manifest.files);
+        if (kept.length) this.host.log("info", `[${m.id}] kept ${kept.join(", ")}`);
+        const plat = process.platform;
+        for (const r of m.requires ?? []) {
+          const old = existing.manifest.requires?.find((x) => x.id === r.id);
+          if (r.refresh || installKey(old, plat, d.pkg) !== installKey(r, plat, staging)) outdated.add(r.id);
+        }
+        await removeDir(previous);
+        if (fs4.existsSync(d.pkg)) await moveDir(d.pkg, previous);
+        swapped = true;
+      }
+      await moveDir(staging, d.pkg);
       [d.runtime, d.data, d.logs].forEach((p) => ensureDir(p));
       this.records[m.id] = {
         manifest: m,
         settings: existing ? carrySettings(m, existing.settings) : defaultSettings(m),
         sourceUrl,
-        desired,
+        // Read now: Start or Stop may have been pressed while files were downloading.
+        desired: existing?.desired ?? "stopped",
         installedAt: existing?.installedAt ?? (/* @__PURE__ */ new Date()).toISOString()
       };
-      this.save();
       this.icons.delete(m.id);
       this.resolved.delete(m.id);
       this.setStatus(m.id, "installing", "Checking requirements");
-      await this.resolveRequirements(m.id, true);
+      await this.resolveRequirements(m.id, true, outdated);
       for (const s of m.seed ?? []) {
         const dest = safeJoin(d.data, s.dest);
-        if (!fs3.existsSync(dest)) {
-          ensureDir(path3.dirname(dest));
-          fs3.cpSync(safeJoin(d.pkg, s.src), dest, { recursive: true });
+        if (!fs4.existsSync(dest)) {
+          ensureDir(path4.dirname(dest));
+          fs4.cpSync(safeJoin(d.pkg, s.src), dest, { recursive: true });
         }
       }
-      this.setStatus(m.id, "stopped");
-      this.host.log("info", `Installed ${m.name} ${m.version}`);
-      if (this.records[m.id].desired === "running") await this.start(m.id);
-      return this.get(m.id);
+      this.save();
     } catch (e) {
+      await removeDir(staging).catch(() => {
+      });
       if (!existing) {
         delete this.records[m.id];
         this.save();
         this.status.delete(m.id);
-        fs3.rmSync(d.root, { recursive: true, force: true });
+        fs4.rmSync(d.root, { recursive: true, force: true });
         this.host.onChange(m.id, true);
-      } else {
-        this.setStatus(m.id, "error", errMsg(e));
+        throw e;
       }
-      throw e;
+      if (swapped) {
+        await removeDir(d.pkg);
+        if (fs4.existsSync(previous)) await moveDir(previous, d.pkg);
+        this.records[m.id] = existing;
+        this.icons.delete(m.id);
+        this.resolved.delete(m.id);
+      }
+      if (stopped) {
+        this.setStatus(m.id, "stopped");
+        if (existing.desired === "running") this.start(m.id, false).catch((err2) => this.host.log("error", `[${m.id}] ${errMsg(err2)}`));
+      } else {
+        this.setStatus(m.id, before?.status ?? "stopped", before?.detail ?? null);
+      }
+      throw new Error(`The update failed, so version ${existing.manifest.version} is still installed. ${errMsg(e)}`);
     }
+    await removeDir(previous).catch(() => {
+    });
+    this.setStatus(m.id, "stopped");
+    this.host.log("info", `${existing ? `Updated ${m.name} from ${existing.manifest.version} to` : `Installed ${m.name}`} ${m.version}`);
+    if (this.records[m.id].desired === "running") await this.start(m.id);
+    return this.get(m.id);
   }
   /** data: URL of the icon for plugins installed from a zip; the store has icons for the rest. */
   iconData(id) {
@@ -2081,7 +2188,7 @@ var PluginManager = class {
     if (!rec || rec.sourceUrl) return void 0;
     if (!this.icons.has(id)) {
       try {
-        this.icons.set(id, iconDataUrl(rec.manifest.icon, fs3.readFileSync(safeJoin(this.dirs(id).pkg, rec.manifest.icon))));
+        this.icons.set(id, iconDataUrl(rec.manifest.icon, fs4.readFileSync(safeJoin(this.dirs(id).pkg, rec.manifest.icon))));
       } catch {
         return void 0;
       }
@@ -2093,9 +2200,9 @@ var PluginManager = class {
     await this.stop(id);
     const d = this.dirs(id);
     if (keepData) {
-      for (const p of [d.pkg, d.runtime, d.logs]) fs3.rmSync(p, { recursive: true, force: true });
+      for (const p of [d.pkg, d.runtime, d.logs]) fs4.rmSync(p, { recursive: true, force: true });
     } else {
-      fs3.rmSync(d.root, { recursive: true, force: true });
+      fs4.rmSync(d.root, { recursive: true, force: true });
     }
     delete this.records[id];
     this.status.delete(id);
@@ -2130,7 +2237,8 @@ var PluginManager = class {
       env: process.env
     };
   }
-  async resolveRequirements(id, allowInstall) {
+  /** `outdated`: requirements whose install steps run again if the app keeps its own copy of the program. */
+  async resolveRequirements(id, allowInstall, outdated = /* @__PURE__ */ new Set()) {
     const { manifest: m } = this.records[id];
     const plat = process.platform;
     const out2 = { bin: {}, req: {} };
@@ -2141,7 +2249,7 @@ var PluginManager = class {
           const p = resolveCandidate(c.path, ctx);
           if (p) {
             const vars = {};
-            for (const [k, v] of Object.entries(c.vars ?? {})) vars[k] = render(v, { ...ctx, match: p, matchDir: path3.posix.dirname(p) });
+            for (const [k, v] of Object.entries(c.vars ?? {})) vars[k] = render(v, { ...ctx, match: p, matchDir: path4.posix.dirname(p) });
             return { path: p, vars };
           }
         }
@@ -2149,13 +2257,18 @@ var PluginManager = class {
       };
       let hit = find();
       let installLog = "";
-      if (!hit && allowInstall && this.host.installRequirements !== false && r.install?.[plat]?.length) {
-        this.setStatus(id, "installing", `Installing ${r.label}`);
-        const logFile = path3.join(this.dirs(id).logs, "install.log");
+      const own = !!hit && path4.resolve(hit.path).startsWith(path4.resolve(this.dirs(id).root) + path4.sep);
+      const refresh = own && outdated.has(r.id);
+      if ((!hit || refresh) && allowInstall && this.host.installRequirements !== false && r.install?.[plat]?.length) {
+        this.setStatus(id, "installing", `${refresh ? "Updating" : "Installing"} ${r.label}`);
+        const logFile = path4.join(this.dirs(id).logs, "install.log");
         for (const step of r.install[plat]) {
           const code = await runInstallStep(step, ctx, logFile);
           this.host.log("info", `[${id}] install step exited ${code}`);
-          if (code !== 0) break;
+          if (code !== 0) {
+            if (refresh) throw new Error(`${r.label} couldn't be updated. ${r.hint ?? ""} Installer said: ${tailFile(logFile, 4).join(" ").trim().slice(-400)}`);
+            break;
+          }
         }
         hit = find();
         if (!hit) installLog = tailFile(logFile, 4).join(" ").trim().slice(-400);
@@ -2181,10 +2294,10 @@ var PluginManager = class {
     const d = this.dirs(id);
     const ctx = await this.context(id);
     for (const t of m.templates ?? []) {
-      const src = fs3.readFileSync(safeJoin(d.pkg, t.src), "utf8");
+      const src = fs4.readFileSync(safeJoin(d.pkg, t.src), "utf8");
       const dest = safeJoin(t.into === "data" ? d.data : d.runtime, t.dest);
-      ensureDir(path3.dirname(dest));
-      fs3.writeFileSync(dest, render(src, ctx));
+      ensureDir(path4.dirname(dest));
+      fs4.writeFileSync(dest, render(src, ctx));
     }
     return ctx;
   }
@@ -2205,14 +2318,14 @@ var PluginManager = class {
       const { command: command2, args, env: env2 } = buildCommand(spec, ctx, scriptEnv(ctx));
       const cwd = spec.cwd ? this.insidePlugin(id, render(spec.cwd, ctx)) : d.runtime;
       ensureDir(cwd);
-      const out2 = fs3.openSync(path3.join(d.logs, "process.log"), "a");
+      const out2 = fs4.openSync(path4.join(d.logs, "process.log"), "a");
       const child = spawn(command2, args, {
         cwd,
         env: env2,
         stdio: ["ignore", out2, out2],
         windowsHide: true
       });
-      fs3.closeSync(out2);
+      fs4.closeSync(out2);
       this.procs.set(id, child);
       this.host.log("info", `[${id}] started (pid ${child.pid})`);
       child.on("error", (e) => {
@@ -2223,7 +2336,7 @@ var PluginManager = class {
         this.procs.delete(id);
         this.clearHealth(id);
         if (this.stopping.has(id)) return;
-        const tail = tailFile(path3.join(d.logs, "process.log"), 3).join(" ").slice(-300);
+        const tail = tailFile(path4.join(d.logs, "process.log"), 3).join(" ").slice(-300);
         this.host.log("warn", `[${id}] exited (${signal ?? code})`);
         this.setStatus(id, "error", `Stopped unexpectedly (${signal ?? `exit ${code}`}). ${tail}`.trim());
       });
@@ -2257,7 +2370,7 @@ var PluginManager = class {
       try {
         const ctx = await this.context(id);
         const { command: command2, args, env: env2 } = buildCommand(spec.stop, ctx, scriptEnv(ctx));
-        await runLogged(command2, args, env2, this.dirs(id).runtime, path3.join(this.dirs(id).logs, "process.log"), (spec.stop.timeoutSec ?? 60) * 1e3);
+        await runLogged(command2, args, env2, this.dirs(id).runtime, path4.join(this.dirs(id).logs, "process.log"), (spec.stop.timeoutSec ?? 60) * 1e3);
       } catch (e) {
         this.host.log("warn", `[${id}] stop command failed: ${errMsg(e)}`);
       }
@@ -2273,8 +2386,8 @@ var PluginManager = class {
   }
   /** Resolves a path that must stay inside this plugin's folders. */
   insidePlugin(id, p) {
-    const full = path3.resolve(p);
-    if (!full.startsWith(path3.resolve(this.dirs(id).root) + path3.sep)) throw new Error(`${p} must be inside the plugin folder`);
+    const full = path4.resolve(p);
+    if (!full.startsWith(path4.resolve(this.dirs(id).root) + path4.sep)) throw new Error(`${p} must be inside the plugin folder`);
     return full;
   }
   async restart(id) {
@@ -2384,21 +2497,21 @@ var PluginManager = class {
     const run = this.runSpec(id);
     const { command: command2, args, env: env2 } = buildCommand({ command: a.command, args: a.args, env: { ...run.env ?? {}, ...a.env ?? {} } }, ctx, scriptEnv(ctx));
     const d = this.dirs(id);
-    const log = path3.join(d.logs, "actions.log");
+    const log = path4.join(d.logs, "actions.log");
     ensureDir(d.logs);
-    fs3.appendFileSync(log, `
+    fs4.appendFileSync(log, `
 ── ${(/* @__PURE__ */ new Date()).toISOString()}  ${a.label}
 `);
     if (a.background) {
-      runLogged(command2, args, env2, d.runtime, log, (a.timeoutSec ?? 6 * 3600) * 1e3).then((code) => fs3.appendFileSync(log, `── ${a.label} finished (exit ${code})
-`)).catch((e) => fs3.appendFileSync(log, `── ${a.label} failed: ${errMsg(e)}
+      runLogged(command2, args, env2, d.runtime, log, (a.timeoutSec ?? 6 * 3600) * 1e3).then((code) => fs4.appendFileSync(log, `── ${a.label} finished (exit ${code})
+`)).catch((e) => fs4.appendFileSync(log, `── ${a.label} failed: ${errMsg(e)}
 `));
       return { code: 0, output: `${a.label} started. Follow it in Logs › Actions.` };
     }
     return await new Promise((res) => {
       execFile(command2, args, { cwd: d.runtime, env: env2, timeout: Math.min(a.timeoutSec ?? 120, 600) * 1e3, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err2, so, se) => {
         const output = `${so ?? ""}${se ?? ""}`.trim();
-        fs3.appendFileSync(log, output + "\n");
+        fs4.appendFileSync(log, output + "\n");
         res({ code: err2 ? err2.code ?? 1 : 0, output: output.slice(-8e3) || (err2 ? errMsg(err2) : "Done.") });
       });
     });
@@ -2407,16 +2520,16 @@ var PluginManager = class {
     const rec = this.get(id).record;
     const d = this.dirs(id);
     const builtIn = {
-      process: path3.join(d.logs, "process.log"),
-      install: path3.join(d.logs, "install.log"),
-      actions: path3.join(d.logs, "actions.log")
+      process: path4.join(d.logs, "process.log"),
+      install: path4.join(d.logs, "install.log"),
+      actions: path4.join(d.logs, "actions.log")
     };
     let file = builtIn[logId];
     if (!file) {
       const l = rec.manifest.logs?.find((x) => x.id === logId);
       if (!l) throw new Error("Unknown log");
-      const p = path3.resolve(render(l.path, await this.context(id)));
-      if (!p.startsWith(path3.resolve(d.root) + path3.sep)) throw new Error("Log path must be inside the plugin folder");
+      const p = path4.resolve(render(l.path, await this.context(id)));
+      if (!p.startsWith(path4.resolve(d.root) + path4.sep)) throw new Error("Log path must be inside the plugin folder");
       file = p;
     }
     return { lines: tailFile(file, Math.min(Math.max(lines, 1), 2e3)) };
@@ -2428,7 +2541,7 @@ var PluginManager = class {
     const out2 = {};
     for (const f of rec.manifest.settings ?? []) {
       if (f.type === "file" && rec.settings[f.key]) {
-        out2[f.key] = path3.join(this.dirs(id).data, "settings", f.key, String(rec.settings[f.key])).replace(/\\/g, "/");
+        out2[f.key] = path4.join(this.dirs(id).data, "settings", f.key, String(rec.settings[f.key])).replace(/\\/g, "/");
       }
     }
     return out2;
@@ -2447,13 +2560,13 @@ var PluginManager = class {
       spec = folderId ? all.find((f) => f.id === folderId) : all[0];
       if (!spec) throw new Error("Unknown folder");
     }
-    const root = path3.resolve(render(spec.root, await this.context(id)));
-    if (!root.startsWith(path3.resolve(this.dirs(id).root) + path3.sep)) throw new Error("Folder must be inside the plugin folder");
+    const root = path4.resolve(render(spec.root, await this.context(id)));
+    if (!root.startsWith(path4.resolve(this.dirs(id).root) + path4.sep)) throw new Error("Folder must be inside the plugin folder");
     ensureDir(root, 493);
     return { root, spec, single };
   }
   checkFile(spec, rel, size) {
-    const ext = path3.extname(rel).toLowerCase();
+    const ext = path4.extname(rel).toLowerCase();
     if (spec.accept?.length && !spec.accept.map((a) => a.toLowerCase()).includes(ext)) throw new Error(`${rel}: ${ext || "this"} file type isn't allowed here`);
     const max2 = (spec.maxFileMB ?? 50) * 1024 * 1024;
     if (size > max2 + 64) throw new Error(`${rel} is larger than ${spec.maxFileMB ?? 50} MB`);
@@ -2462,13 +2575,13 @@ var PluginManager = class {
     const { root } = await this.folder(id, folderId);
     const files = [];
     const walk = (dir) => {
-      for (const ent of fs3.readdirSync(dir, { withFileTypes: true })) {
+      for (const ent of fs4.readdirSync(dir, { withFileTypes: true })) {
         if (files.length >= 5e3) return;
-        const full = path3.join(dir, ent.name);
+        const full = path4.join(dir, ent.name);
         if (ent.isDirectory()) walk(full);
         else if (ent.isFile() && !ent.name.endsWith(".part")) {
-          const st = fs3.statSync(full);
-          files.push({ path: path3.relative(root, full).replace(/\\/g, "/"), size: st.size, modified: st.mtime.toISOString() });
+          const st = fs4.statSync(full);
+          files.push({ path: path4.relative(root, full).replace(/\\/g, "/"), size: st.size, modified: st.mtime.toISOString() });
         }
       }
     };
@@ -2477,12 +2590,12 @@ var PluginManager = class {
     return { root, files };
   }
   write(root, rel, data, single) {
-    if (single) for (const f of fs3.readdirSync(root)) fs3.rmSync(path3.join(root, f), { recursive: true, force: true });
+    if (single) for (const f of fs4.readdirSync(root)) fs4.rmSync(path4.join(root, f), { recursive: true, force: true });
     const dest = safeJoin(root, rel);
-    ensureDir(path3.dirname(dest), 493);
+    ensureDir(path4.dirname(dest), 493);
     const tmp = dest + ".part";
-    fs3.writeFileSync(tmp, data, { mode: 420 });
-    fs3.renameSync(tmp, dest);
+    fs4.writeFileSync(tmp, data, { mode: 420 });
+    fs4.renameSync(tmp, dest);
   }
   /** Encrypted uploads from a remote client. */
   async receiveFiles(id, refs, folderId) {
@@ -2516,8 +2629,8 @@ var PluginManager = class {
     const { root, spec } = await this.folder(id, folderId);
     if (spec.download === false) throw new Error("Downloads are turned off for this folder");
     const full = safeJoin(root, rel);
-    if (fs3.statSync(full).size > 100 * 1024 * 1024) throw new Error("Files over 100 MB can’t be downloaded from the app");
-    return new Uint8Array(fs3.readFileSync(full));
+    if (fs4.statSync(full).size > 100 * 1024 * 1024) throw new Error("Files over 100 MB can’t be downloaded from the app");
+    return new Uint8Array(fs4.readFileSync(full));
   }
   /** Encrypts a file to the requesting client's one-time key and stages it for download. */
   async sendFile(id, rel, clientKey, folderId) {
@@ -2529,20 +2642,20 @@ var PluginManager = class {
   async deleteFile(id, rel, folderId) {
     const { root } = await this.folder(id, folderId);
     const target = safeJoin(root, rel);
-    fs3.rmSync(target, { force: true });
-    let dir = path3.dirname(target);
-    while (dir !== root && dir.startsWith(root) && fs3.readdirSync(dir).length === 0) {
-      fs3.rmdirSync(dir);
-      dir = path3.dirname(dir);
+    fs4.rmSync(target, { force: true });
+    let dir = path4.dirname(target);
+    while (dir !== root && dir.startsWith(root) && fs4.readdirSync(dir).length === 0) {
+      fs4.rmdirSync(dir);
+      dir = path4.dirname(dir);
     }
     return { deleted: rel };
   }
 };
 function runLogged(command2, args, env2, cwd, logFile, timeoutMs) {
-  ensureDir(path3.dirname(logFile));
-  const out2 = fs3.openSync(logFile, "a");
+  ensureDir(path4.dirname(logFile));
+  const out2 = fs4.openSync(logFile, "a");
   const child = spawn(command2, args, { cwd, env: env2, stdio: ["ignore", out2, out2], windowsHide: true });
-  fs3.closeSync(out2);
+  fs4.closeSync(out2);
   return new Promise((res) => {
     const t = setTimeout(() => {
       if (process.platform === "win32" && child.pid) execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {
@@ -2552,23 +2665,23 @@ function runLogged(command2, args, env2, cwd, logFile, timeoutMs) {
     child.on("exit", (code) => (clearTimeout(t), res(code ?? 1)));
     child.on("error", (e) => {
       clearTimeout(t);
-      fs3.appendFileSync(logFile, `${errMsg(e)}
+      fs4.appendFileSync(logFile, `${errMsg(e)}
 `);
       res(1);
     });
   });
 }
 function runInstallStep(step, ctx, logFile) {
-  ensureDir(path3.dirname(logFile));
+  ensureDir(path4.dirname(logFile));
   if (typeof step === "string") {
     const cmd = render(step, ctx);
-    fs3.appendFileSync(logFile, `
+    fs4.appendFileSync(logFile, `
 $ ${cmd}
 `);
     return process.platform === "win32" ? runLogged("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", cmd], process.env, ctx.runtimeDir, logFile, 30 * 6e4) : runLogged("/bin/sh", ["-c", cmd], process.env, ctx.runtimeDir, logFile, 30 * 6e4);
   }
   const { command: command2, args, env: env2 } = buildCommand(step, ctx, scriptEnv(ctx));
-  fs3.appendFileSync(logFile, `
+  fs4.appendFileSync(logFile, `
 $ ${step.command} ${args.join(" ")}
 `);
   ensureDir(ctx.runtimeDir);
@@ -2599,14 +2712,14 @@ var Failed = class extends Error {
 function readFolder(dir) {
   const all = {};
   const walk = (d) => {
-    for (const e of fs4.readdirSync(d, { withFileTypes: true })) {
+    for (const e of fs5.readdirSync(d, { withFileTypes: true })) {
       if (e.name === "node_modules" || e.name === ".git" || e.name === ".DS_Store" || e.name.endsWith(".zip")) continue;
-      const full = path4.join(d, e.name);
-      const rel = path4.relative(dir, full).replace(/\\/g, "/");
+      const full = path5.join(d, e.name);
+      const rel = path5.relative(dir, full).replace(/\\/g, "/");
       if (e.isDirectory()) walk(full);
       else if (e.isFile()) {
-        if (fs4.statSync(full).size > MAX_PLUGIN_FILE) throw new PackageError([`${rel} is larger than 25 MB. Download big files with an install step instead of shipping them.`]);
-        all[rel] = new Uint8Array(fs4.readFileSync(full));
+        if (fs5.statSync(full).size > MAX_PLUGIN_FILE) throw new PackageError([`${rel} is larger than 25 MB. Download big files with an install step instead of shipping them.`]);
+        all[rel] = new Uint8Array(fs5.readFileSync(full));
       }
     }
   };
@@ -2616,12 +2729,12 @@ function readFolder(dir) {
 }
 function load(target) {
   if (!target) throw new Failed(HELP);
-  if (!fs4.existsSync(target)) throw new Failed(`${target} doesn't exist.`);
-  if (fs4.statSync(target).isDirectory()) {
-    const all = readFolder(path4.resolve(target));
+  if (!fs5.existsSync(target)) throw new Failed(`${target} doesn't exist.`);
+  if (fs5.statSync(target).isDirectory()) {
+    const all = readFolder(path5.resolve(target));
     return { pkg: readPluginFiles(all), zip: makePluginZip(all) };
   }
-  const zip = new Uint8Array(fs4.readFileSync(target));
+  const zip = new Uint8Array(fs5.readFileSync(target));
   return { pkg: readPluginZip(zip), zip };
 }
 function report(pkg) {
@@ -2634,7 +2747,7 @@ async function test(target, args) {
   report(pkg);
   const m = pkg.manifest;
   const seconds = Number(args[args.indexOf("--seconds") + 1]) || 5;
-  const home = fs4.mkdtempSync(path4.join(os3.tmpdir(), "easyserver-test-"));
+  const home = fs5.mkdtempSync(path5.join(os3.tmpdir(), "easyserver-test-"));
   const pm = new PluginManager({
     home,
     log: () => {
@@ -2706,7 +2819,7 @@ ${r.output}`);
 PASS  ${m.name} works on ${process.platform}.`);
   } catch (e) {
     for (const log of ["install.log", "process.log", "actions.log"]) {
-      const lines = tailFile(path4.join(home, "plugins", id, "logs", log), 30);
+      const lines = tailFile(path5.join(home, "plugins", id, "logs", log), 30);
       if (lines.length) out(`
 ── ${log}
 ${lines.join("\n")}`);
@@ -2714,7 +2827,7 @@ ${lines.join("\n")}`);
     throw e;
   } finally {
     await pm.stopAll();
-    fs4.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    fs5.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 var healthy = (pm, id) => pm.probe(id);
@@ -2727,7 +2840,7 @@ async function main() {
       const { pkg, zip } = load(target);
       report(pkg);
       const file = rest[0] ?? `${pkg.manifest.id}-${pkg.manifest.version}.zip`;
-      fs4.writeFileSync(file, zip);
+      fs5.writeFileSync(file, zip);
       return out(`Wrote ${file} (${(zip.length / 1024).toFixed(0)} KB). Install it in EasyServer with Plugins › Install from Zip…`);
     }
     case "test":

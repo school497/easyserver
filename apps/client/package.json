@@ -1,7 +1,7 @@
 {
   "name": "@easyserver/client",
   "productName": "EasyServer",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "description": "EasyServer",
   "author": "EasyServer",
